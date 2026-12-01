@@ -196,7 +196,7 @@ func (l *list) render(width, height int) string {
 		}
 		line := strings.Join(parts, "  ")
 		if idx == l.cursor {
-			line = stCursor.Render(clip(line, width))
+			line = cursorLine(clip(line, width))
 		}
 		b.WriteString(line)
 		b.WriteByte('\n')
@@ -205,6 +205,32 @@ func (l *list) render(width, height int) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// cursorLine highlights the selected row (reverse video), except a size bar:
+// "█" fills its cell with the text color, so reversed it would turn into a
+// hole of background color. The bar is left un-reversed and stays solid.
+func cursorLine(s string) string {
+	i := strings.Index(s, ui.BarBlock)
+	if i < 0 {
+		i = strings.Index(s, ui.BarTick)
+	}
+	if i < 0 {
+		return stCursor.Render(s)
+	}
+	j := i
+	for {
+		switch {
+		case strings.HasPrefix(s[j:], ui.BarBlock):
+			j += len(ui.BarBlock)
+			continue
+		case strings.HasPrefix(s[j:], ui.BarTick):
+			j += len(ui.BarTick)
+			continue
+		}
+		break
+	}
+	return stCursor.Render(s[:i]) + s[i:j] + stCursor.Render(s[j:])
 }
 
 func cellText(s string, w int, right bool) string {

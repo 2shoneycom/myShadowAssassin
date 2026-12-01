@@ -3,11 +3,9 @@
 package du
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
-	"syscall"
 )
 
 // Usage is the measured size of a path.
@@ -31,6 +29,20 @@ type Scanner struct {
 
 type inode struct{ dev, ino uint64 }
 
+// dirEntry is one entry of a directory listing with its metadata (readDir in stat_*.go).
+type dirEntry struct {
+	name string
+	stat stat
+}
+
+// stat is the part of a file's metadata the scanner needs (see stat_*.go).
+type stat struct {
+	dir      bool   // a real directory (never a symlink or junction)
+	dev, ino uint64 // filesystem and file identity
+	nlink    uint64
+	alloc    int64 // bytes allocated on disk
+}
+
 func New() *Scanner {
 	return &Scanner{
 		seen: map[inode]struct{}{},
@@ -47,18 +59,17 @@ func (s *Scanner) Size(path string) Usage {
 		return Usage{}
 	}
 	defer s.claimed.Store(path, struct{}{})
-	var st syscall.Stat_t
-	if err := syscall.Lstat(path, &st); err != nil {
+	st, ok := lstat(path)
+	if !ok {
 		return Usage{}
 	}
 	var u usage
-	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR {
-		s.count(&u, &st)
+	s.count(&u, st)
+	if !st.dir {
 		return u.result()
 	}
-	s.count(&u, &st)
 	var wg sync.WaitGroup
-	s.walk(path, uint64(st.Dev), &u, &wg)
+	s.walk(path, st.dev, &u, &wg)
 	wg.Wait()
 	return u.result()
 }
@@ -89,9 +100,9 @@ func (u *usage) result() Usage {
 	return Usage{Bytes: u.bytes, Files: u.files}
 }
 
-func (s *Scanner) count(u *usage, st *syscall.Stat_t) {
-	if st.Nlink > 1 && st.Mode&syscall.S_IFMT != syscall.S_IFDIR {
-		k := inode{uint64(st.Dev), uint64(st.Ino)}
+func (s *Scanner) count(u *usage, st stat) {
+	if st.nlink > 1 && !st.dir {
+		k := inode{st.dev, st.ino}
 		s.mu.Lock()
 		_, dup := s.seen[k]
 		if !dup {
@@ -103,8 +114,8 @@ func (s *Scanner) count(u *usage, st *syscall.Stat_t) {
 		}
 	}
 	u.mu.Lock()
-	u.bytes += st.Blocks * 512
-	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR {
+	u.bytes += st.alloc
+	if !st.dir {
 		u.files++
 	}
 	u.mu.Unlock()
@@ -113,32 +124,22 @@ func (s *Scanner) count(u *usage, st *syscall.Stat_t) {
 // walk reads dir and recurses into subdirectories; subdirectories are handed
 // to new goroutines while the semaphore has room, otherwise walked inline.
 func (s *Scanner) walk(dir string, dev uint64, u *usage, wg *sync.WaitGroup) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	names, _ := f.Readdirnames(-1)
-	f.Close()
-
 	var local int64
 	var localFiles int64
-	for _, name := range names {
-		p := filepath.Join(dir, name)
+	for _, e := range readDir(dir) {
+		p := filepath.Join(dir, e.name)
 		if _, done := s.claimed.Load(p); done {
 			continue // measured on its own already
 		}
-		var st syscall.Stat_t
-		if syscall.Lstat(p, &st) != nil {
-			continue
-		}
-		isDir := st.Mode&syscall.S_IFMT == syscall.S_IFDIR
-		if isDir && uint64(st.Dev) != dev {
+		st := e.stat
+		isDir := st.dir
+		if isDir && st.dev != dev {
 			continue // mount point: belongs to another filesystem
 		}
-		if !isDir && st.Nlink > 1 {
-			s.count(u, &st) // needs the shared inode set
+		if !isDir && st.nlink > 1 {
+			s.count(u, st) // needs the shared inode set
 		} else {
-			local += st.Blocks * 512
+			local += st.alloc
 			if !isDir {
 				localFiles++
 			}

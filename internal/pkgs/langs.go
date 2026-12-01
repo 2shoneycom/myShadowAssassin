@@ -12,7 +12,7 @@ func collectGo(e *Env) []Item {
 	if gopath == "" {
 		gopath = e.H("go")
 	}
-	modcache, gocache := filepath.Join(gopath, "pkg", "mod"), e.H("Library", "Caches", "go-build")
+	modcache, gocache := filepath.Join(gopath, "pkg", "mod"), defaultGoBuildCache(e)
 	if _, err := exec.LookPath("go"); err == nil {
 		if out, err := exec.Command("go", "env", "GOMODCACHE", "GOCACHE").Output(); err == nil {
 			if lines := strings.Split(strings.TrimSpace(string(out)), "\n"); len(lines) == 2 {
@@ -27,7 +27,7 @@ func collectGo(e *Env) []Item {
 	bin := filepath.Join(gopath, "bin")
 	for _, name := range entries(bin) {
 		p := filepath.Join(bin, name)
-		items = append(items, Item{Manager: "go", Kind: KindPackage, Name: name, Path: p,
+		items = append(items, Item{Manager: "go", Kind: KindPackage, Name: strings.TrimSuffix(name, ".exe"), Path: p,
 			Note: "go install", Remove: trashAction(p)})
 	}
 	return items
@@ -36,11 +36,11 @@ func collectGo(e *Env) []Item {
 func collectRuby(e *Env) []Item {
 	var items []Item
 	dirs, _ := filepath.Glob(e.H(".gem", "ruby", "*", "gems"))
-	brewGems, _ := filepath.Glob("/opt/homebrew/lib/ruby/gems/*/gems")
-	for _, gemsDir := range append(dirs, brewGems...) {
+	for _, gemsDir := range append(dirs, systemGemDirs()...) {
 		rubyVer := filepath.Base(filepath.Dir(gemsDir))
-		where := "brew ruby " + rubyVer
-		if strings.HasPrefix(gemsDir, e.Home) {
+		userGems := strings.HasPrefix(gemsDir, e.Home)
+		where := systemRubyLabel + " " + rubyVer
+		if userGems {
 			where = "~/.gem " + rubyVer
 		}
 		for _, g := range subdirs(gemsDir) {
@@ -51,9 +51,9 @@ func collectRuby(e *Env) []Item {
 			if spec := filepath.Join(filepath.Dir(gemsDir), "specifications", g+".gemspec"); exists(spec) {
 				it.paths = []string{it.Path, spec}
 			}
-			if strings.HasPrefix(gemsDir, "/opt/homebrew/") {
+			if !userGems {
 				it.Remove = &Action{Desc: "gem uninstall " + name + " -v " + ver,
-					Argv: []string{"/opt/homebrew/opt/ruby/bin/gem", "uninstall", name, "-v", ver, "-x"}}
+					Argv: []string{systemGemBin(gemsDir), "uninstall", name, "-v", ver, "-x"}}
 			} else {
 				it.Remove = &Action{Desc: "gem uninstall --user-install " + name + " -v " + ver,
 					Argv: []string{"gem", "uninstall", "--user-install", name, "-v", ver, "-x"}}
@@ -71,11 +71,12 @@ func collectRust(e *Env) []Item {
 			Path:   e.H(".rustup", "toolchains", tc),
 			Remove: &Action{Desc: "rustup toolchain uninstall " + tc, Argv: []string{"rustup", "toolchain", "uninstall", tc}}})
 	}
-	for _, b := range entries(e.H(".cargo", "bin")) {
+	for _, f := range entries(e.H(".cargo", "bin")) {
+		b := strings.TrimSuffix(f, ".exe")
 		if strings.HasPrefix(b, "rustup") || contains([]string{"cargo", "rustc", "rustdoc", "rust-gdb", "rust-lldb", "rust-analyzer", "rustfmt", "cargo-fmt", "cargo-clippy", "clippy-driver"}, b) {
 			continue // rustup proxies
 		}
-		items = append(items, Item{Manager: "cargo", Kind: KindPackage, Name: b, Path: e.H(".cargo", "bin", b),
+		items = append(items, Item{Manager: "cargo", Kind: KindPackage, Name: b, Path: e.H(".cargo", "bin", f),
 			Remove: &Action{Desc: "cargo uninstall " + b, Argv: []string{"cargo", "uninstall", b}}})
 	}
 	items = append(items,
@@ -104,7 +105,7 @@ func collectJava(e *Env) []Item {
 	// Android SDK & emulators.
 	sdk := os.Getenv("ANDROID_HOME")
 	if sdk == "" {
-		sdk = e.H("Library", "Android", "sdk")
+		sdk = defaultAndroidSDK(e)
 	}
 	for _, part := range []string{"system-images", "platforms", "build-tools", "ndk", "emulator", "sources"} {
 		for _, v := range subdirs(filepath.Join(sdk, part)) {
@@ -121,11 +122,4 @@ func collectJava(e *Env) []Item {
 		}
 	}
 	return items
-}
-
-func collectCocoaPods(e *Env) []Item {
-	return []Item{
-		cacheItem("cocoapods", "스펙 저장소", e.H(".cocoapods", "repos")),
-		cacheItem("cocoapods", "pod 캐시", e.H("Library", "Caches", "CocoaPods"), "pod", "cache", "clean", "--all"),
-	}
 }

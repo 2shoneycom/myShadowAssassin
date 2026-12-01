@@ -66,3 +66,72 @@
 4. ✅ `shadow procs [--tree] [--all] [--json]`, `shadow procs kill <PID>` (SIGTERM+SIGCONT, `-f`)
 5. ✅ TUI 2번 탭, 탭 순서 변경(1 패키지 · 2 프로세스 · 3 포트 · 4 모델)
 - ⏳ 후속: 정지된 작업 재개(`fg` 대신 SIGCONT로 백그라운드 재개) 지원 여부 검토
+
+## Phase 7 — Windows 지원 🔄
+브랜치 `feat/windows`. 한 단계씩 검수 후 다음 단계로. 모드를 이식하면 `internal/platform`의 Windows 지원 목록에 추가하고, 해당 단계의 Windows skip 테스트를 다시 켠다. (ARCHITECTURE D17)
+
+### 7-1 — 기반 ✅
+- ✅ Windows 빌드 통과: OS별 파일 분리(`proc/signal_*`, `du/stat_*`, `models/fileid_*`)
+- ✅ `internal/platform`: 미이식 모드는 CLI·TUI에서 "Windows에서 아직 지원하지 않습니다" 안내
+- ✅ `.gitattributes`(LF 고정), CI에 windows-latest 추가
+- ✅ 버그 수정: `ports.ResolveProject` 루트 경로 무한 루프
+
+### 7-2 — 모드 3 포트 ✅
+- ✅ LISTEN 소켓: `GetExtendedTcpTable`(TCP4/6, 소유 PID), 바이트 파서는 모든 OS에서 테스트
+- ✅ 프로세스 정보(`proc.Lookup`): Toolhelp32(PID·부모·이름) + `QueryFullProcessImageName` + 작업 집합 메모리 + 시작 시각 + PEB(명령줄·작업 디렉터리)
+- ✅ 분류 규칙 Windows판: `C:\Windows`·보호 프로세스 → system, `Program Files`·`ProgramData`·`AppData` → app, `%USERPROFILE%`(AppData 제외) → dev. 이름·경로 대소문자 무시 (D3, D17)
+- ✅ 명령 요약: Windows 명령줄 따옴표 규칙 파서, venv `Scripts\`, `.exe` 제거
+- ✅ 종료: `TerminateProcess` 즉시 종료 (사용자 결정 — Windows에는 SIGTERM이 없음)
+- ✅ Docker Desktop(WSL2) 포트 매핑 실측 (2026-12-02): WSL 3.0.5 + Docker Desktop 29.10.1 설치(사용자 결정), nginx 테스트 컨테이너 2개로 표시·BIND·`docker stop` 확인 후 삭제. 호스트 포트 점유자는 `com.docker.backend.exe`(+ `wslrelay.exe`가 loopback 중계). D17-1
+- ✅ 수정: 명령줄에 프로그램 이름이 없는 프로세스(wslrelay) 요약, PATH에 docker가 없을 때 Docker Desktop 기본 위치 사용(조회·종료 모두)
+- ⏳ 후속: WSL 안에서 띄운 개발 서버(`wslrelay.exe`가 포트를 대신 점유) 표시 방법
+
+### 7-3 — 모드 2 프로세스 ✅
+- ✅ 내 프로세스 전체(`proc.ListUser`): 토큰 사용자 SID 일치, CPU는 500ms 샘플(1코어 기준 %), 부모 종료 여부(`ParentGone`, PID 재사용 포함)
+- ✅ 상태 3가지(사용자 결정): 실행(터미널) = 조상에 셸 / 터미널 없음 / 고아 = 실행한 부모가 종료됨. 백그라운드·정지됨은 Windows에 없음
+- ✅ 셸·래퍼 Windows판(cmd·powershell·pwsh, `cmd /d /s /c`), 콘솔 호스트(conhost·OpenConsole) 제외, 앱에 번들된 런타임 제외(`ports.BundledRuntime`)
+- ✅ 시작한 곳: VS Code·Cursor·Windows Terminal·Claude Code·JetBrains·Visual Studio·탐색기, 시작 메뉴에서 연 셸은 셸 이름(PowerShell)
+- ✅ 분류 보강(포트에도 적용): AppData 안 패키지 매니저 CLI 폴더(WinGet·Python·npm·pnpm·nvm)는 앱이 아님 → 홈 규칙(작업 폴더)으로 판정
+- ✅ 확인 창의 종료 방식 문구를 OS별로(`proc.StopDesc`: Windows "즉시 종료")
+- ✅ `proc.ListAll` Windows판 — 7-4에서 완료
+
+### 7-4 — 모드 4 모델 ✅
+- ✅ `proc.ListAll` Windows판, 명령줄 감지(llama-server·ollama runner·mlx·vllm)를 Windows 명령줄·경로(따옴표, 대소문자, `\`)에 맞춤
+- ✅ Ollama Windows 설치 폴더(`AppData\Local\Programs\Ollama`) 인식, LM Studio Windows 경로(`\LM Studio\`, `~\.lmstudio\`)
+- ✅ llama.cpp 캐시 기본 경로 `%LOCALAPPDATA%\llama.cpp` (Ollama·HF·LM Studio 경로는 macOS와 같음)
+- ✅ 엔진 무관 감지(사용자 결정): 개발 프로세스 중 전용 GPU 메모리 256MB 이상(PDH `GPU Process Memory`) 또는 모델 파일 매핑(`VirtualQueryEx`+`GetMappedFileName`, lsof 대응) → 엔진은 로드된 DLL(PyTorch·llama.cpp·ONNX Runtime·CTranslate2·TensorFlow), 모델은 매핑 파일 → `--model` 계열 플래그
+- ✅ 모든 실행 중 모델 행에 프로세스별 VRAM 표시(Windows)
+- ✅ 수정: 디스크 합계 줄 빈 괄호 `합계 0B  ()` (모든 OS)
+- ⏳ 후속: Ollama·LM Studio 실측 — 사용자 결정으로 설치하지 않음, 단위 테스트로만 확인
+- ⏳ 후속: 표준 캐시 밖에 받은 모델(이 PC의 Qwen3-TTS) — "흩어진 모델 파일 탐색"(Phase 2·3 후속)과 함께
+
+### 7-5 — 모드 1 패키지 🔄
+두 단계로 나눔: 7-5a 기반(언어별 매니저까지, 패키지 모드 활성화) → 7-5b Windows 매니저.
+
+#### 7-5a — 기반 ✅
+- ✅ `du` Windows: 디렉터리 목록의 메타데이터 사용(`ReadDir`, 파일별 시스템 콜 없음 → 초당 약 6만 → 28~83만 파일), 4KiB 클러스터 올림, 클라우드 자리표시자 0, 압축·sparse는 실제 할당량
+- ✅ 휴지통(사용자 결정): Windows 휴지통(`SHFileOperation` + 영구 삭제될 상황엔 경고 창), macOS `~/.Trash`는 `trash_unix.go`로
+- ✅ 수집기 목록 OS별: Windows는 brew·Xcode·CocoaPods 제외(빌드 태그), 도움말·안내 문구의 대상 목록도 OS별
+- ✅ node Windows판(설치판·nvm-windows·fnm·volta, `%APPDATA%\npm` 전역, `%LOCALAPPDATA%` 캐시), python Windows판(python.org·uv·pyenv-win·conda, `Lib\site-packages`, `pip --user`), 공통 부분(`interpItems`, `pythonToolItems`) 분리
+- ✅ go·rust·java·ruby 기본 경로 OS별, `.exe` 이름 처리, Docker WSL 디스크 경로
+- ✅ pkgs의 docker 호출이 ports `DockerExe()` 공유(조회·삭제 모두), 크기 캐시는 원래 `os.UserCacheDir`(= `%LOCALAPPDATA%`)라 변경 없음
+- ✅ 프로젝트 탐색: 홈의 AppData·scoop 제외, 정션 미진입
+- ⏳ 후속: 하드링크 검출(pnpm store) — 파일마다 열어야 해서 보류, 이중 계산 가능(D17-4)
+- ⏳ 후속: 휴지통에 못 들어가는 크기일 때의 경고 창 흐름 실측
+
+#### 7-5b — Windows 매니저 ⏳
+- ⏳ winget(사용자 결정 범위): 포터블 패키지(`WinGet\Packages`) + 다운로드 캐시, `winget uninstall --id`. 설치 프로그램(MSI/EXE)으로 깐 앱은 제외, `winget list` 호출 안 함(D11)
+- ⏳ scoop: `~\scoop\apps`, 캐시, `scoop uninstall`·`scoop cache rm`
+- ⏳ chocolatey: `C:\ProgramData\chocolatey\lib`, 관리자 권한 필요 표시
+- ⏳ Visual Studio·Windows SDK·.NET SDK(목록·크기, 삭제는 설치 관리자 안내), NuGet 캐시(`dotnet nuget locals all --clear`)
+
+### 7-6 — 배포 🔄
+사용자 결정: Scoop 버킷, 7-5b 전에 먼저 릴리스, feat/windows → main은 PR로 CI(macOS·Windows) 확인 후 병합.
+- ✅ GoReleaser: `shadow-windows` 빌드(amd64·arm64) → zip, `scoops` → `2shoneycom/scoop-bucket`, 채널별 `ids` 분리, release.yml에 `SCOOP_BUCKET_GITHUB_TOKEN`
+- ✅ `shadow update`: Scoop 설치 감지 → `scoop update myshadowassassin`, 그 외 Windows는 Scoop 설치 안내
+- ✅ 로컬 검증: goreleaser 2.20.3(winget) `check` + 스냅샷 빌드(zip·tar.gz·cask·scoop 매니페스트)
+- ✅ (사용자) `SCOOP_BUCKET_GITHUB_TOKEN` 시크릿 등록. ⏳ `2shoneycom/scoop-bucket`에 커밋 1개 이상 있는지 확인(빈 저장소면 v0.5.0 tap 때처럼 실패)
+- ✅ PR CI 1차: macOS 통과, Windows `TestDetect` 실패 → 수정(Caskroom 경로를 `/`로 정규화)
+- ✅ (사용자) `git merge origin/main` → README에 Windows 설치·차이점 추가
+- ⏳ (사용자) 커밋·push → PR CI 통과 → main 병합
+- ⏳ (사용자) 태그 `v0.8.0` 푸시 → 릴리스 → `scoop install`로 실제 설치·`shadow update` 확인

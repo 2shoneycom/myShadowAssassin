@@ -72,6 +72,7 @@ type model struct {
 	runList    list
 	diskList   list
 	modelsBusy bool
+	modelsErr  error
 
 	// packages
 	pkgItems  []pkgs.Item
@@ -80,6 +81,7 @@ type model struct {
 	groupList list
 	itemList  list
 	pkgsBusy  bool
+	pkgErr    error
 	pkgInfo   string
 
 	// interaction
@@ -204,14 +206,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case modelsLoaded:
 		m.modelsBusy = false
-		m.runData, m.diskData = msg.running, msg.disk
+		m.runData, m.diskData, m.modelsErr = msg.running, msg.disk, msg.err
 		m.runList.setRows(runRows(m.runData))
 		m.diskList.setRows(diskRows(m.diskData))
 		return m, nil
 
 	case pkgsLoaded:
 		m.pkgsBusy = false
-		m.pkgItems = msg.items
+		m.pkgItems, m.pkgErr = msg.items, msg.err
+		if msg.err != nil {
+			m.pkgInfo = ""
+			m.refreshPkgRows()
+			return m, nil
+		}
 		var total int64
 		for _, it := range msg.items {
 			total += it.Size
@@ -610,10 +617,16 @@ func (m *model) emptyText() string {
 		}
 		return "내가 띄운 서버가 없습니다 (a: 전체 보기)"
 	case tabModels:
+		if m.modelsErr != nil {
+			return "오류: " + m.modelsErr.Error()
+		}
 		if m.modelsDisk {
 			return "디스크에 모델이 없습니다"
 		}
 		return "메모리에 올라간 모델이 없습니다 (v: 디스크 보기)"
+	}
+	if m.pkgErr != nil {
+		return "오류: " + m.pkgErr.Error()
 	}
 	return "항목이 없습니다"
 }

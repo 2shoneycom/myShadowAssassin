@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // Source identifies a model store on disk.
@@ -62,7 +61,7 @@ type Stores struct {
 	HF        string // ~/.cache/huggingface/hub
 	LMStudio  string // ~/.lmstudio/models
 	LMBundled string // ~/.lmstudio/.internal/bundled-models (ships with the app)
-	LlamaCpp  string // ~/Library/Caches/llama.cpp
+	LlamaCpp  string // ~/Library/Caches/llama.cpp (Windows: %LOCALAPPDATA%\llama.cpp)
 }
 
 // DefaultStores resolves store paths from env vars and app settings.
@@ -73,7 +72,7 @@ func DefaultStores() Stores {
 		HF:        filepath.Join(home, ".cache", "huggingface", "hub"),
 		LMStudio:  filepath.Join(home, ".lmstudio", "models"),
 		LMBundled: filepath.Join(home, ".lmstudio", ".internal", "bundled-models"),
-		LlamaCpp:  filepath.Join(home, "Library", "Caches", "llama.cpp"),
+		LlamaCpp:  defaultLlamaCache(home),
 	}
 	if v := os.Getenv("OLLAMA_MODELS"); v != "" {
 		s.Ollama = v
@@ -477,12 +476,16 @@ func statBlob(p, sha string) (blob, bool) {
 		return blob{}, false
 	}
 	b := blob{sha: sha, size: fi.Size()}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		b.ino = inode{uint64(st.Dev), uint64(st.Ino)}
-		// Allocated size can be smaller than logical size for sparse/compressed files.
-		if alloc := st.Blocks * 512; alloc > 0 && alloc < b.size {
-			b.size = alloc
-		}
+	id, alloc, ok := fileID(p, fi)
+	if !ok {
+		// Unknown identity: treat the path as its own file, never as a copy
+		// of another (a shared zero key would merge every blob into one).
+		id = pathID(p)
+	}
+	b.ino = id
+	// Allocated size can be smaller than logical size for sparse/compressed files.
+	if alloc > 0 && alloc < b.size {
+		b.size = alloc
 	}
 	return b, true
 }

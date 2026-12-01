@@ -5,10 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"strconv"
-	"strings"
-	"syscall"
 	"time"
+
+	"github.com/2shoneycom/myShadowAssassin/internal/proc"
 )
 
 // FindByPort returns all listeners on the given port.
@@ -29,7 +28,11 @@ func Stop(l Listener, force bool, grace time.Duration) error {
 	if l.Container != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "docker", "stop", l.Container.Name).CombinedOutput()
+		docker := dockerExe()
+		if docker == "" {
+			return fmt.Errorf("docker stop %s: docker CLI를 찾을 수 없습니다", l.Container.Name)
+		}
+		out, err := exec.CommandContext(ctx, docker, "stop", l.Container.Name).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("docker stop %s: %v: %s", l.Container.Name, err, out)
 		}
@@ -45,7 +48,7 @@ func StopPID(pid int, force bool, grace time.Duration) error {
 	if pid <= 1 {
 		return fmt.Errorf("refusing to signal pid %d", pid)
 	}
-	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+	if err := proc.Terminate(pid); err != nil {
 		return fmt.Errorf("SIGTERM %d: %w", pid, err)
 	}
 	if waitExit(pid, grace) {
@@ -54,7 +57,7 @@ func StopPID(pid int, force bool, grace time.Duration) error {
 	if !force {
 		return ErrStillAlive
 	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+	if err := proc.Kill(pid); err != nil {
 		return fmt.Errorf("SIGKILL %d: %w", pid, err)
 	}
 	if !waitExit(pid, 2*time.Second) {
@@ -66,7 +69,7 @@ func StopPID(pid int, force bool, grace time.Duration) error {
 func waitExit(pid int, d time.Duration) bool {
 	deadline := time.Now().Add(d)
 	for {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) || IsZombie(pid) {
+		if !proc.Alive(pid) {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -74,11 +77,4 @@ func waitExit(pid int, d time.Duration) bool {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-}
-
-// IsZombie: the process has exited but its parent has not reaped it yet.
-// kill(pid, 0) still succeeds for zombies, so check ps state explicitly.
-func IsZombie(pid int) bool {
-	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
-	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/2shoneycom/myShadowAssassin/internal/update"
@@ -67,10 +68,35 @@ func cmdUpdate(args []string, out io.Writer) error {
 			fmt.Fprintln(out, "\n✓ 업데이트 완료 — shadow version 으로 확인하세요")
 		}
 		return nil
+	case update.MethodScoop:
+		// `scoop update` (the buckets) first, like `brew update`. Scoop installs
+		// the new version in its own folder and repoints "current", so the
+		// running exe is not overwritten.
+		for _, step := range [][]string{{"update"}, {"update", update.ScoopApp}} {
+			fmt.Fprintf(out, "\n$ scoop %s\n", joinArgs(step))
+			cmd := exec.Command("scoop", step...)
+			cmd.Stdout, cmd.Stderr = out, out
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("scoop %s 실패: %w", joinArgs(step), err)
+			}
+		}
+		if v, err := exec.Command("shadow", "version").Output(); err == nil { // through Scoop's shim
+			fmt.Fprintf(out, "\n✓ 업데이트 완료: %s", v)
+		} else {
+			fmt.Fprintln(out, "\n✓ 업데이트 완료 — shadow version 으로 확인하세요")
+		}
+		return nil
 	case update.MethodGoInstall:
 		fmt.Fprintln(out, "\ngo install 로 설치되어 있습니다. 다음으로 업데이트하세요:")
 		fmt.Fprintf(out, "  go install github.com/%s/cmd/shadow@latest\n", update.Repo)
 	default:
+		if runtime.GOOS == "windows" {
+			fmt.Fprintf(out, "\n이 실행 파일(%s)은 Scoop으로 설치된 것이 아닙니다.\n", exe)
+			fmt.Fprintln(out, "Scoop으로 설치하면 이후 shadow update 로 자동 업데이트됩니다:")
+			fmt.Fprintf(out, "  scoop bucket add %s %s\n  scoop install %s\n", update.ScoopBucket, update.ScoopBucketURL, update.ScoopApp)
+			fmt.Fprintln(out, "소스에서 빌드했다면: git pull 후 go build -o bin\\shadow.exe ./cmd/shadow")
+			return nil
+		}
 		fmt.Fprintf(out, "\n이 실행 파일(%s)은 Homebrew로 설치된 것이 아닙니다.\n", exe)
 		fmt.Fprintln(out, "Homebrew로 설치하면 이후 shadow update 로 자동 업데이트됩니다:")
 		fmt.Fprintf(out, "  brew install %s\n", update.TapCask)

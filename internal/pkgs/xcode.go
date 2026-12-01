@@ -1,3 +1,5 @@
+//go:build !windows
+
 package pkgs
 
 import (
@@ -193,4 +195,11 @@ func plistRaw(file, keypath string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func collectCocoaPods(e *Env) []Item {
+	return []Item{
+		cacheItem("cocoapods", "스펙 저장소", e.H(".cocoapods", "repos")),
+		cacheItem("cocoapods", "pod 캐시", e.H("Library", "Caches", "CocoaPods"), "pod", "cache", "clean", "--all"),
+	}
 }

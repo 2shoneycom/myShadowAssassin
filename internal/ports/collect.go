@@ -3,7 +3,6 @@ package ports
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -28,7 +27,7 @@ type Listener struct {
 	Container  *Container    `json:"container,omitempty"`
 }
 
-// socket is a raw lsof result before joining with process info.
+// socket is a raw listening socket (lsof / TCP table) before joining with process info.
 type socket struct {
 	pid  int
 	comm string
@@ -38,14 +37,10 @@ type socket struct {
 
 // Collect returns all listening TCP ports, classified and sorted.
 func Collect() ([]Listener, error) {
-	// lsof exits 1 when nothing matches; treat output as authoritative.
-	raw, err := exec.Command("lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn").Output()
-	if err != nil && len(raw) == 0 {
-		if _, ok := err.(*exec.ExitError); !ok {
-			return nil, err
-		}
+	socks, err := listenSockets()
+	if err != nil {
+		return nil, err
 	}
-	socks := parseLsofListen(raw)
 
 	pidSet := map[int]bool{}
 	for _, s := range socks {
@@ -164,17 +159,21 @@ func ResolveProject(dir, home string) (name, path string) {
 	if dir == "" || dir == "/" || dir == home {
 		return "", ""
 	}
-	// Only directories under home are "my projects" ($TMPDIR, /usr/local… are not).
-	if home != "" && (!strings.HasPrefix(dir, home+"/") || strings.HasPrefix(dir, home+"/Library/")) {
+	// Only directories under home are "my projects" ($TMPDIR, /usr/local,
+	// ~/Library, ~\AppData… are not).
+	if home != "" && !underHome(dir, home) {
 		return "", ""
 	}
 	for d := dir; d != "/" && d != home && d != "."; d = filepath.Dir(d) {
 		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
 			name = filepath.Base(d)
 			if rel, err := filepath.Rel(d, dir); err == nil && rel != "." {
-				name += "/" + rel
+				name += "/" + filepath.ToSlash(rel)
 			}
 			return name, d
+		}
+		if filepath.Dir(d) == d { // filesystem root ("\" or "C:\" on Windows): stop
+			break
 		}
 	}
 	return filepath.Base(dir), dir
@@ -184,20 +183,13 @@ func ResolveProject(dir, home string) (name, path string) {
 //
 //	/…/.venv/bin/python /…/.venv/bin/uvicorn app.main:app --port 8000  →  python uvicorn app.main:app --port 8000
 //	node /…/frontend/node_modules/.bin/vite                            →  node vite
+//	"C:\…\python.exe" "C:\proj\server.py" --port 8880                      →  python server.py --port 8880
 func Summarize(exe, args, cwd string) string {
 	if args == "" {
-		return filepath.Base(exe)
+		return exeName(exe)
 	}
-	toks := strings.Fields(args)
-	// Executable paths can contain spaces (".app/Contents/MacOS/Code Helper"):
-	// if args starts with exe, consume it as one token.
-	first := filepath.Base(toks[0])
-	rest := toks[1:]
-	if exe != "" && strings.HasPrefix(args, exe) {
-		first = filepath.Base(exe)
-		rest = strings.Fields(strings.TrimPrefix(args, exe))
-	}
-	parts := []string{first}
+	first, rest := splitCommand(exe, args)
+	parts := []string{exeName(first)}
 	for _, t := range rest {
 		parts = append(parts, shortenArg(t, cwd))
 	}
@@ -205,14 +197,17 @@ func Summarize(exe, args, cwd string) string {
 }
 
 func shortenArg(t, cwd string) string {
-	if !strings.HasPrefix(t, "/") {
+	if !strings.HasPrefix(filepath.ToSlash(t), "/") && !filepath.IsAbs(t) {
 		return t
 	}
-	if strings.Contains(t, "/node_modules/") || strings.Contains(t, "/bin/") {
-		return filepath.Base(t)
+	// Tools installed into a project or venv: node_modules/.bin, bin/, Scripts\ (Windows venv).
+	if hasMarker(t, "/node_modules/") || hasMarker(t, "/bin/") || hasMarker(t, "/Scripts/") {
+		return exeName(t)
 	}
-	if cwd != "" && cwd != "/" && strings.HasPrefix(t, cwd+"/") {
-		return strings.TrimPrefix(t, cwd+"/")
+	if cwd != "" && within(t, cwd) {
+		if rel, err := filepath.Rel(cwd, t); err == nil {
+			return filepath.ToSlash(rel)
+		}
 	}
 	return filepath.Base(t)
 }
@@ -226,11 +221,11 @@ func contains(xs []string, s string) bool {
 	return false
 }
 
-// ListeningByPID returns the listening TCP ports of each process (one lsof call).
+// ListeningByPID returns the listening TCP ports of each process (one lsof call / TCP table read).
 func ListeningByPID() map[int][]int {
-	raw, _ := exec.Command("lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn").Output()
+	socks, _ := listenSockets()
 	res := map[int][]int{}
-	for _, s := range parseLsofListen(raw) {
+	for _, s := range socks {
 		dup := false
 		for _, p := range res[s.pid] {
 			dup = dup || p == s.port

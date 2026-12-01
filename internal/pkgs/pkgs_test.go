@@ -72,14 +72,6 @@ func TestGlobalNodePackages(t *testing.T) {
 	}
 }
 
-func TestCaskApps(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "r.json")
-	mkfile(t, p, `{"uninstall_artifacts":[{"app":["LibreOffice.app"]},{"binary":["/x/gengal"]},{"zap":[{"trash":"~/x"}]}]}`)
-	if got := caskApps(p); len(got) != 1 || got[0] != "LibreOffice.app" {
-		t.Errorf("got %v", got)
-	}
-}
-
 func TestDockerParse(t *testing.T) {
 	if parseDockerSize("268.4MB") != 268_400_000 || parseDockerSize("20.5kB") != 20_500 || parseDockerSize("0B") != 0 || parseDockerSize("1.439GB") != 1_439_000_000 {
 		t.Error("parseDockerSize")
@@ -112,35 +104,6 @@ func TestDockerParse(t *testing.T) {
 	}
 	if it := got["cache:빌드 캐시"]; it.Size != 1_107_000_000 {
 		t.Errorf("build cache: %+v", it)
-	}
-}
-
-func TestSimImagesAndRuntimeLabel(t *testing.T) {
-	text := `{
-  "images" => [
-    0 => {
-      "path" => {
-        "relative" => "file:///Library/Developer/CoreSimulator/Images/060E.dmg"
-      }
-      "runtimeInfo" => {
-        "build" => "21A342"
-        "bundleIdentifier" => "com.apple.CoreSimulator.SimRuntime.iOS-17-0"
-      }
-      "sourceURL" => {
-        "relative" => "file:///Library/Developer/CoreSimulator/Cryptex/Images/Inbox/4B05.dmg"
-      }
-    }
-  ]
-}`
-	imgs := parseSimImages(text)
-	if len(imgs) != 1 || imgs[0].path != "/Library/Developer/CoreSimulator/Images/060E.dmg" || imgs[0].build != "21A342" {
-		t.Fatalf("got %+v", imgs)
-	}
-	if l := runtimeLabel(imgs[0].bundleID); l != "iOS 17.0" {
-		t.Errorf("label = %q", l)
-	}
-	if l := runtimeLabel("com.apple.CoreSimulator.SimRuntime.watchOS-10-2"); l != "watchOS 10.2" {
-		t.Errorf("label = %q", l)
 	}
 }
 

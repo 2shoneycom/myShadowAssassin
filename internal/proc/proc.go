@@ -1,11 +1,11 @@
-// Package proc gathers process details on macOS using ps and lsof.
+// Package proc gathers process details: ps and lsof on macOS (proc_unix.go),
+// Win32 APIs on Windows (proc_windows.go). Parsers here are OS-independent.
 package proc
 
 import (
 	"bufio"
 	"bytes"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -24,59 +24,9 @@ type Info struct {
 	CPU  float64 `json:"cpu_percent,omitempty"` // ps %cpu (decaying average)
 	Stat string  `json:"stat,omitempty"`        // ps state flags: R S T Z, + = foreground
 	TTY  string  `json:"tty,omitempty"`         // "??" when there is no controlling terminal
-}
-
-// Lookup returns process details for the given PIDs. Missing PIDs are omitted.
-func Lookup(pids []int) (map[int]*Info, error) {
-	out := make(map[int]*Info, len(pids))
-	pids = validPIDs(pids)
-	if len(pids) == 0 {
-		return out, nil
-	}
-	list := joinInts(pids)
-
-	// ps exits 1 when some PIDs no longer exist; keep whatever it printed.
-	raw, _ := exec.Command("ps", "-ww", "-o", "pid=,ppid=,rss=,etime=,comm=", "-p", list).Output()
-	for _, line := range lines(raw) {
-		info, ok := parsePSLine(line)
-		if ok {
-			out[info.PID] = info
-		}
-	}
-	if len(out) == 0 {
-		return out, nil
-	}
-
-	raw, _ = exec.Command("ps", "-ww", "-o", "pid=,args=", "-p", list).Output()
-	for _, line := range lines(raw) {
-		f, rest := splitFields(line, 1)
-		if len(f) < 1 {
-			continue
-		}
-		if pid, err := strconv.Atoi(f[0]); err == nil {
-			if info := out[pid]; info != nil {
-				info.Args = rest
-			}
-		}
-	}
-
-	cwds := Cwds(pids)
-	for pid, cwd := range cwds {
-		if info := out[pid]; info != nil {
-			info.Cwd = cwd
-		}
-	}
-	return out, nil
-}
-
-// Cwds returns the current working directory of each PID via lsof.
-func Cwds(pids []int) map[int]string {
-	res := map[int]string{}
-	if pids = validPIDs(pids); len(pids) == 0 {
-		return res
-	}
-	raw, _ := exec.Command("lsof", "-a", "-d", "cwd", "-p", joinInts(pids), "-Fpn").Output()
-	return parseLsofCwd(raw)
+	// ParentGone: the parent process has exited (Windows, filled by ListUser).
+	// macOS needs no flag: an orphan is re-parented to launchd (PPID 1).
+	ParentGone bool `json:"parent_gone,omitempty"`
 }
 
 func parseLsofCwd(raw []byte) map[int]string {
@@ -173,105 +123,12 @@ func lines(b []byte) []string {
 	return out
 }
 
-// macOS PIDs are < 100000; ps rejects the whole list if any value is out of range.
-const maxPID = 99999
-
-func validPIDs(pids []int) []int {
-	out := pids[:0:0]
-	for _, p := range pids {
-		if p > 0 && p <= maxPID {
-			out = append(out, p)
-		}
-	}
-	return out
-}
-
 func joinInts(xs []int) string {
 	s := make([]string, len(xs))
 	for i, x := range xs {
 		s[i] = strconv.Itoa(x)
 	}
 	return strings.Join(s, ",")
-}
-
-// ListAll returns every process visible to ps. Exe is set to argv[0]; Cwd is
-// not filled (call Cwds for the few PIDs you need).
-func ListAll() ([]*Info, error) {
-	raw, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,rss=,etime=,args=").Output()
-	if err != nil && len(raw) == 0 {
-		return nil, err
-	}
-	var out []*Info
-	for _, line := range lines(raw) {
-		info, ok := parsePSLine(line)
-		if !ok {
-			continue
-		}
-		info.Args = info.Exe
-		if f := strings.Fields(info.Args); len(f) > 0 {
-			info.Exe = f[0]
-		}
-		out = append(out, info)
-	}
-	return out, nil
-}
-
-// OpenFiles returns, per PID, the paths of regular files opened by the current
-// user's processes whose path satisfies keep.
-func OpenFiles(uid int, keep func(path string) bool) map[int][]string {
-	res := map[int][]string{}
-	raw, _ := exec.Command("lsof", "-nP", "-u", strconv.Itoa(uid), "-Fpn").Output()
-	pid := 0
-	for _, line := range lines(raw) {
-		if line == "" {
-			continue
-		}
-		switch line[0] {
-		case 'p':
-			pid, _ = strconv.Atoi(line[1:])
-		case 'n':
-			if p := line[1:]; keep(p) {
-				res[pid] = append(res[pid], p)
-			}
-		}
-	}
-	return res
-}
-
-// ListUser returns every process of uid with state, terminal and CPU usage.
-// Exe is the full executable path (ps comm), Args the command line, Cwd the
-// working directory (one lsof call for all of them).
-func ListUser(uid int) ([]*Info, error) {
-	u := strconv.Itoa(uid)
-	raw, err := exec.Command("ps", "-ww", "-U", u, "-o", "pid=,ppid=,pcpu=,rss=,etime=,stat=,tty=,comm=").Output()
-	if err != nil && len(raw) == 0 {
-		return nil, err
-	}
-	byPID := map[int]*Info{}
-	var out []*Info
-	for _, line := range lines(raw) {
-		info, ok := parseUserPSLine(line)
-		if ok {
-			byPID[info.PID] = info
-			out = append(out, info)
-		}
-	}
-	raw, _ = exec.Command("ps", "-ww", "-U", u, "-o", "pid=,args=").Output()
-	for _, line := range lines(raw) {
-		f, rest := splitFields(line, 1)
-		if len(f) == 1 {
-			if pid, err := strconv.Atoi(f[0]); err == nil && byPID[pid] != nil {
-				byPID[pid].Args = rest
-			}
-		}
-	}
-	raw, _ = exec.Command("lsof", "-a", "-d", "cwd", "-u", u, "-Fpn").Output()
-	for pid, cwd := range parseLsofCwd(raw) {
-		if info := byPID[pid]; info != nil {
-			info.Cwd = cwd
-		}
-	}
-	return out, nil
 }
 
 // parseUserPSLine: "pid ppid %cpu rss etime stat tty comm…" (comm may contain spaces).
@@ -290,4 +147,28 @@ func parseUserPSLine(line string) (*Info, bool) {
 	}
 	return &Info{PID: pid, PPID: ppid, CPU: cpu, RSS: rssKB * 1024, Elapsed: el,
 		Stat: f[5], TTY: f[6], Exe: rest}, true
+}
+
+// dosPath turns an NT device path from GetMappedFileName
+// ("\Device\HarddiskVolume3\Users\me\m.gguf") into a drive path ("C:\Users\me\m.gguf")
+// using the device → drive map. Unknown devices are returned unchanged.
+func dosPath(p string, devices map[string]string) string {
+	for dev, drive := range devices {
+		if strings.HasPrefix(p, dev+`\`) { // the separator keeps Volume1 from matching Volume10
+			return drive + p[len(dev):]
+		}
+	}
+	return p
+}
+
+// gpuInstancePID reads the PID from a "GPU Process Memory" counter instance
+// name like "pid_18300_luid_0x00000000_0x0000DBF8_phys_0".
+func gpuInstancePID(name string) (int, bool) {
+	rest, ok := strings.CutPrefix(name, "pid_")
+	if !ok {
+		return 0, false
+	}
+	n, _, _ := strings.Cut(rest, "_")
+	pid, err := strconv.Atoi(n)
+	return pid, err == nil
 }

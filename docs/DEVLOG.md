@@ -1,5 +1,71 @@
 # DEVLOG.md
 
+## v0.14 — 2026-12-02 (커밋 예정)
+- Phase 7-6 배포 준비(사용자 결정: Scoop 버킷, 7-5b 전 릴리스, PR로 CI 확인 후 main 병합).
+- GoReleaser: Windows amd64·arm64 zip + Scoop 매니페스트(`2shoneycom/scoop-bucket`), 채널별 `ids` 분리, release.yml에 `SCOOP_BUCKET_GITHUB_TOKEN`.
+- `shadow update`: Scoop 설치 감지(`scoop\apps\myshadowassassin`, `$SCOOP`) → `scoop update`, 그 외 Windows는 Scoop 설치 안내.
+- 로컬 검증: goreleaser 2.20.3(winget 설치) check·스냅샷 빌드 성공, 매니페스트/cask가 각자 OS 파일만 가리킴.
+- PR CI 결과: macOS 통과(Windows 작업의 첫 macOS 검증), windows-latest에서 `TestDetect` 실패 — Caskroom 판정이 `/`로만 비교해 Windows 경로(`\`)에서 실패. 로컬 Windows는 개발자 모드가 꺼져 심링크를 못 만들어 이 케이스가 늘 건너뛰어졌고, CI 러너(관리자)에서 처음 실행됨. `filepath.ToSlash`로 비교하도록 수정.
+- 보고서: `report/2026-12-02-windows-7-6-release.md`
+
+## v0.13 — 2026-12-02 (커밋 예정)
+- Phase 7-5a 완료: **Windows에서 패키지 모드 동작** (`shadow pkg`, `pkg rm`, `pkg clean`, TUI 1번 탭) — 이제 Windows에서 4개 모드 모두 실행 가능(Windows 전용 매니저는 7-5b).
+- 디스크 스캐너 Windows 가속(디렉터리 목록 메타데이터 사용, 약 5배), 크기는 4KiB 클러스터 올림·클라우드 자리표시자 0·압축/sparse 실제 할당.
+- 휴지통(사용자 결정): Windows 휴지통, 영구 삭제될 상황엔 경고 창. E2E로 휴지통의 원래 위치까지 확인.
+- node·python Windows판, go·rust·java·ruby·docker 경로 OS별, 수집기 목록·도움말 대상 OS별, pkgs docker가 `DockerExe()` 공유.
+- 버그(테스트로 발견): Windows ruby gem 경로에서 루트를 한 단계 덜 올라감.
+- 실측: 합계 43.3GB(프로젝트 venv 26.3GB, uv 캐시 16.1GB …), 첫 실행 16.5초·이후 0.6초.
+- CLAUDE.md: Windows 경로를 Python 일반 문자열로 편집하지 않는다는 규칙 추가.
+- TUI 버그 수정(사용자 제보, 스크린샷): 선택된 줄의 크기 막대가 반전되어 구멍처럼 보임 — 반전된 "█"는 배경색 블록이 된다(macOS에도 있던 버그). 선택 줄에서 막대 구간만 반전하지 않음. 작은 값 표시 "▏"는 Windows 콘솔 글꼴에 없어 "?" 상자로 보임 → Windows는 `|`(`ui.BarTick`).
+- 보고서: `report/2026-12-02-windows-7-5a-pkg.md`
+
+## v0.12 — 2026-12-02 (커밋 예정)
+- Phase 7-4 완료: **Windows에서 모델 모드 동작** (`shadow models [-r|-d|--dup]`, `models stop`, TUI 4번 탭) — 이제 Windows에서 패키지 외 3개 모드 지원.
+- 엔진 무관 감지(사용자 결정): 개발 프로세스의 전용 GPU 메모리(PDH, ≥256MB) 또는 매핑된 모델 파일 → 엔진은 DLL로(PyTorch 등), 모델은 매핑 파일/`--model`로. 모든 행에 프로세스별 VRAM.
+- `proc` Windows: `ListAll`, `OpenFiles`(매핑 뷰 + NT 장치 경로 변환), `GPUMemory`, `Modules`.
+- 명령줄·경로 처리 Windows판(따옴표, 대소문자, `\`), Ollama·LM Studio Windows 경로, llama.cpp 캐시 `%LOCALAPPDATA%\llama.cpp`.
+- 수정: 디스크 합계 줄의 빈 괄호(`합계 0B  ()`).
+- 실측: GPU 4.2GB의 정체였던 TTS 서버를 `pytorch · Qwen/Qwen3-TTS-12Hz-0.6B-Base · 3.5GB`로 표시. mmap 테스트 프로세스로 매핑 파일 신호와 `models stop` 확인.
+- 보고서: `report/2026-12-02-windows-7-4-models.md`
+
+## v0.11 — 2026-12-02 (커밋 예정)
+- Phase 7-3 완료: **Windows에서 프로세스 모드 동작** (`shadow procs [--tree] [--all]`, `procs kill`, TUI 2번 탭).
+- `proc.ListUser` Windows판: 토큰 SID로 내 프로세스, CPU 500ms 샘플, 부모 종료(PID 재사용 포함) 감지.
+- 상태 3가지(사용자 결정): 실행(터미널) / 터미널 없음 / 고아. 시작한 곳: VS Code·Windows Terminal·Claude Code·탐색기·셸 이름 등.
+- 셸·래퍼·콘솔 호스트 Windows판, 앱 번들 런타임 판정을 `ports.BundledRuntime`으로 이동(OS별).
+- 분류 보강: AppData의 패키지 매니저 CLI 폴더(WinGet·Python·npm…)는 앱이 아님 — 처음 dev로 했다가 winget syncthing이 잡혀 Homebrew식(홈 규칙)으로 수정.
+- 확인 창 종료 방식 문구 OS별(`proc.StopDesc`), 도움말에 Windows 상태 표기.
+- 테스트: macOS procs 테스트를 `procs_unix_test.go`로, Windows 프로세스 표 테스트 추가(실제 트리 기반 9가지 경우), `TestListUserSelf` Windows 활성화.
+- 실측: TTS 서버가 고아(실행한 스크립트 종료), 스케줄러가 `uv run … (+3)` 한 작업으로. E2E로 작업(자식 포함)·고아 종료 확인.
+- 보고서: `report/2026-12-02-windows-7-3-procs.md`
+
+## v0.10 — 2026-12-02 (커밋 예정)
+- 7-2 후속: **Docker Desktop(WSL2) 포트 실측** — 이 PC에 WSL 3.0.5(가상 머신 플랫폼 활성화, 재부팅)와 Docker Desktop 29.10.1 설치(사용자 결정). nginx 테스트 컨테이너 2개(전체/loopback 바인드)로 컨테이너 이름·이미지·BIND 표시, `ports kill <포트>` → `docker stop` 확인 후 컨테이너·이미지 삭제.
+- 발견: 호스트 포트는 `com.docker.backend.exe`가 점유하고, `wslrelay.exe`가 loopback을 따로 중계한다(D17-1).
+- 수정: 명령줄에 프로그램 이름이 없는 프로세스(wslrelay `--mode 1 …`)의 요약에 실행 파일 이름 보충(Windows만).
+- 수정: PATH에 docker가 없을 때(설치 전부터 열린 터미널) 컨테이너가 사라지고 종료도 실패하던 문제 → Docker Desktop 기본 위치 사용(`dockerExe()`).
+- 보고서: `report/2026-12-02-windows-docker.md`
+
+## v0.09 — 2026-12-01 (커밋 예정)
+- Phase 7-2 완료: **Windows에서 포트 모드 동작** (`shadow ports`, `ports kill`, TUI 3번 탭).
+- 소켓 `GetExtendedTcpTable`, 프로세스 정보 Toolhelp32 + PEB(명령줄·작업 디렉터리) + 작업 집합 메모리 + 시작 시각.
+- 분류 규칙 Windows판(시스템 폴더·보호 프로세스 → system, Program Files·AppData → app, 홈 → dev), 경로·이름 대소문자 무시, Windows 명령줄 따옴표 파서.
+- 종료는 `TerminateProcess` 즉시 종료 (사용자 결정). 도움말에 "Windows는 항상 즉시 종료" 표기.
+- `golang.org/x/sys`를 직접 의존성으로 (원래 간접 의존성).
+- `proc.go`를 OS 무관 파서 + `proc_unix.go`(ps/lsof)로 분리, ports의 lsof 호출을 `collect_unix.go`로.
+- 실측: 이 PC 기본 화면에 python 개발 서버 2개만 표시 — 앞서 GPU 4.2GB를 쓰던 프로세스는 `AI_Streamer/services/tts`의 TTS 서버(`server.py --model Qwen/Qwen3-TTS…`)로 확인.
+- 보고서: `report/2026-12-01-windows-7-2-ports.md`
+
+## v0.08 — 2026-12-01 (커밋 예정)
+- Phase 7(Windows 지원) 시작, 7-1 기반 완료 — 브랜치 `feat/windows`. 사용자 결정: Windows 지원, 패키지 범위(winget·scoop·chocolatey·VS/NuGet), 배포 방식은 나중에.
+- Windows 빌드 통과: 종료 신호(`proc/signal_*`), 디스크 스캐너 stat(`du/stat_*`), 모델 파일 식별자(`models/fileid_*`, NTFS 볼륨+파일 인덱스)를 OS별 파일로 분리. ports·procs의 `syscall.Kill`을 `proc.Terminate/Kill/Alive`로 교체.
+- `internal/platform`: 미이식 모드는 CLI·TUI에서 안내. 현재 Windows에서 4개 모드 모두 미지원 표시.
+- 버그 수정: `ports.ResolveProject`가 Windows 루트(`\`)에서 무한 루프 — Windows 테스트가 10분간 멈추며 발견.
+- `.gitattributes`(LF 고정): Windows `autocrlf=true` 체크아웃이 모든 파일을 CRLF로 바꿔 gofmt 검사가 실패하던 문제. CI에 windows-latest 추가.
+- macOS 전제 테스트 9개는 Windows에서 skip(이식 단계 표기), 심링크 테스트는 생성 실패 시 skip.
+- 이 PC에 Go 1.27.4 설치(winget).
+- 보고서: `report/2026-12-01-windows-7-1-foundation.md`
+
 ## v0.07 — 2026-12-01 (커밋 예정)
 - `shadow update [--check]`: 최신 릴리스 확인 → Homebrew 설치면 `brew update` + `brew upgrade --cask myshadowassassin` 실행, go install/소스 빌드는 방법 안내. 도움말·README 반영.
 - 발단: 0.6.0 배포 후에도 터미널의 shadow가 0.5.0(로컬 brew tap 사본이 오래됨)이라 도움말에 procs가 없어 보였음 — 소스 도움말 문제가 아니었음.

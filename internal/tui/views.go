@@ -12,7 +12,9 @@ import (
 
 	"github.com/2shoneycom/myShadowAssassin/internal/models"
 	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
+	"github.com/2shoneycom/myShadowAssassin/internal/platform"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/proc"
 	"github.com/2shoneycom/myShadowAssassin/internal/procs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
@@ -62,6 +64,9 @@ type procsLoaded struct {
 
 func loadProcs(all bool) tea.Cmd {
 	return func() tea.Msg {
+		if err := platform.Check(platform.Procs); err != nil {
+			return procsLoaded{err: err}
+		}
 		jobs, err := procs.Collect(procs.Options{All: all})
 		return procsLoaded{jobs, err}
 	}
@@ -70,31 +75,42 @@ func loadProcs(all bool) tea.Cmd {
 type modelsLoaded struct {
 	running []models.Running
 	disk    models.DiskReport
+	err     error
 }
 
 type pkgsLoaded struct {
 	items     []pkgs.Item
 	cacheHits int
 	took      time.Duration
+	err       error
 }
 
 func loadPorts() tea.Msg {
+	if err := platform.Check(platform.Ports); err != nil {
+		return portsLoaded{err: err}
+	}
 	l, err := ports.Collect()
 	return portsLoaded{l, err}
 }
 
 func loadModels() tea.Msg {
+	if err := platform.Check(platform.Models); err != nil {
+		return modelsLoaded{err: err}
+	}
 	s := models.DefaultStores()
-	return modelsLoaded{models.FindRunning(s), models.ScanDisk(s)}
+	return modelsLoaded{running: models.FindRunning(s), disk: models.ScanDisk(s)}
 }
 
 func loadPkgs(refresh bool) tea.Cmd {
 	return func() tea.Msg {
+		if err := platform.Check(platform.Pkg); err != nil {
+			return pkgsLoaded{err: err}
+		}
 		env := pkgs.NewEnv()
 		env.Refresh = refresh
 		t := time.Now()
 		items := pkgs.Collect(env, nil)
-		return pkgsLoaded{items, env.CacheHits, time.Since(t)}
+		return pkgsLoaded{items: items, cacheHits: env.CacheHits, took: time.Since(t)}
 	}
 }
 
@@ -244,11 +260,8 @@ func groupRows(items []pkgs.Item) []row {
 	var rows []row
 	for _, g := range groups {
 		bar := ""
-		if max > 0 {
-			bar = strings.Repeat("█", int(float64(g.Size)/float64(max)*30))
-			if bar == "" {
-				bar = "▏"
-			}
+		if max > 0 && g.Size > 0 {
+			bar = ui.Bar(int(float64(g.Size) / float64(max) * 30))
 		}
 		rows = append(rows, row{
 			cells:  []string{g.Manager, g.Kind, strconv.Itoa(g.Items), ui.Bytes(g.Size), bar},
@@ -362,10 +375,8 @@ func killAction(l ports.Listener, force bool) *pending {
 	target := fmt.Sprintf("pid %d", l.PID)
 	if l.Container != nil {
 		target = "컨테이너 " + l.Container.Name + " (docker stop)"
-	} else if force {
-		target += " (SIGTERM, 안 되면 SIGKILL)"
 	} else {
-		target += " (SIGTERM)"
+		target += " (" + proc.StopDesc(force) + ")"
 	}
 	lines := []string{fmt.Sprintf(":%d  %s", l.Port, l.Command), "→ " + target}
 	if l.Project != "" {
@@ -383,10 +394,7 @@ func killAction(l ports.Listener, force bool) *pending {
 }
 
 func killJobAction(j procs.Job, force bool) *pending {
-	how := "SIGTERM"
-	if force {
-		how = "SIGTERM, 안 되면 SIGKILL"
-	}
+	how := proc.StopDesc(force)
 	lines := []string{fmt.Sprintf("pid %d  %s", j.PID, j.Command),
 		fmt.Sprintf("상태: %s · 시작: %s", procs.StateLabel(j.State), j.From)}
 	if j.Project != "" {

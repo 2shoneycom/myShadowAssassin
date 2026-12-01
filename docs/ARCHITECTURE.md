@@ -5,20 +5,22 @@
 | 항목 | 내용 |
 |---|---|
 | 언어 | Go 1.27 (Homebrew 설치) |
-| 대상 OS | macOS (darwin/arm64 우선) |
-| 배포 형태 | 단일 유니버설 바이너리 `shadow` (arm64+amd64) — Homebrew tap `2shoneycom/tap/myshadowassassin` |
+| 대상 OS | macOS (darwin/arm64 우선). Windows는 모드별 이식 중 (D17) |
+| 배포 형태 | macOS: 단일 유니버설 바이너리 `shadow` (arm64+amd64) — Homebrew tap `2shoneycom/tap/myshadowassassin` / Windows: amd64·arm64 zip — Scoop 버킷 `2shoneycom/scoop-bucket` |
 | 모듈 경로 | `github.com/2shoneycom/myShadowAssassin` |
 | 릴리스 | GoReleaser v2 (`.goreleaser.yaml`) + GitHub Actions (`.github/workflows/release.yml`, `ci.yml`) |
 | 라이선스 | MIT |
-| 외부 의존성 | TUI만: `charm.land/bubbletea/v2` v2.2.0, `charm.land/lipgloss/v2` v2.1.1. 그 외 패키지는 표준 라이브러리만 |
-| 데이터 수집 | OS 명령(`lsof`, `ps`, `docker`) 호출 후 파싱. cgo 미사용 |
+| 외부 의존성 | TUI: `charm.land/bubbletea/v2` v2.2.0, `charm.land/lipgloss/v2` v2.1.1. Windows API: `golang.org/x/sys` v0.47.0 (Go 팀 패키지, 원래 간접 의존성 → v0.09에서 직접 의존성). 그 외 표준 라이브러리만 |
+| 데이터 수집 | macOS: OS 명령(`lsof`, `ps`, `docker`) 호출 후 파싱. Windows: Win32 API(표준 `syscall`, 필요 시 `golang.org/x/sys/windows`). cgo 미사용 |
 | 빌드 | `make build` → `bin/shadow` / 테스트 `make test` / 설치 `make install` / 릴리스 리허설 `make release-check` |
+| 줄바꿈 | `.gitattributes`로 모든 텍스트 파일 LF 고정 (Windows `core.autocrlf=true`에서도 gofmt 통과) |
 
 ## 디렉터리 구조
 
 ```
 cmd/shadow/        CLI 진입점, 서브커맨드 분기
-internal/proc/     ps/lsof 기반 프로세스 정보(실행파일, 인자, cwd, RSS, 실행시간)
+internal/proc/     ps/lsof 기반 프로세스 정보(실행파일, 인자, cwd, RSS, 실행시간), 종료 신호(signal_*.go)
+internal/platform/ 모드별 OS 지원 여부 (Windows 이식 진행 상황)
 internal/ports/    모드 3: LISTEN 소켓 수집, 분류, docker 매핑, 종료
 internal/du/       병렬 디스크 용량 스캐너 (하드링크 중복 제거, 마운트 미횡단)
 internal/pkgs/     모드 1: 생태계별 수집기(node/python/brew/langs/xcode/docker/projects), 크기 캐시, 삭제
@@ -141,6 +143,7 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - 탭 3개(포트/모델/패키지)의 데이터는 시작 시 동시에 비동기 로드. 패키지 탭은 D12 크기 캐시 덕에 약 4초, `R`로 캐시 무시 재측정.
 - 표는 Bubbles table 대신 직접 구현(`internal/tui/table.go`): 한글 폭 처리(`ui.Width`)를 그대로 쓰고, 필터(여러 단어 AND)·정렬 순환·새로고침 후 커서 유지(행 데이터의 key)가 필요해서.
 - 색은 ANSI 16색 팔레트만 사용 → 사용자의 터미널 테마(라이트/다크)를 따른다.
+- 선택 줄은 반전(Reverse)으로 표시하되 크기 막대 구간은 반전하지 않는다(`cursorLine`): "█"는 셀을 글자색으로 채우므로 반전되면 배경색 구멍이 된다. 막대 문자는 `ui.Bar`로 통일, 작은 값 표시는 macOS `▏` / Windows `|`(콘솔 글꼴에 `▏`가 없어 상자로 보이는 경우가 있음).
 - 삭제·종료는 **선택한 행 하나**에만, 항상 확인 창(y/n)을 거친다. CLI의 이름 매칭 모호성(D8)이 원천적으로 없다. 확인 창에 실행될 명령·선행 단계(docker 컨테이너 삭제)·영향(시뮬레이터 N대 실행 불가)을 그대로 보여준다. 자동 삭제 불가 항목은 창 없이 사유만 상태줄에 표시.
 - 패키지 탭: 매니저·종류 요약 → Enter로 해당 항목 목록 → Esc로 복귀, `f`로 전체 항목 목록, `c`로 선택 매니저의 캐시 일괄 정리.
 - 테스트: 모델에 `WindowSizeMsg`·로드 결과·키 입력을 직접 넣고 `render()` 결과와 상태를 검사(`tui_test.go`). 실제 pty 기동은 `script`로 확인.
@@ -162,6 +165,12 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
   - 업그레이드 후 버전 확인은 `<prefix>/bin/shadow` 링크로 — 실행 중인 자신의 경로(이전 버전 Caskroom 폴더)는 업그레이드로 지워진다.
   - `go install`/소스 빌드: 자동 실행하지 않고 해당 방법만 안내. 릴리스 빌드가 아니면(dev, git describe) 비교 불가로 표시.
 - 미적용: Apple 코드서명·공증(Developer ID 필요) — 현재는 quarantine 제거로 대응.
+- **Windows 배포(Phase 7-6, 사용자 결정: Scoop 버킷)**: 같은 태그 릴리스에서 `shadow-windows` 빌드(windows amd64·arm64, CGO 없음)를 zip(`myshadowassassin_<ver>_windows_<arch>.zip`)으로 올리고, `scoops`가 `2shoneycom/scoop-bucket` 저장소의 `myshadowassassin.json`을 갱신한다(Homebrew tap과 같은 구조). 비밀은 `SCOOP_BUCKET_GITHUB_TOKEN`(scoop-bucket에 Contents 쓰기 권한; tap PAT에 저장소를 추가해 같은 값을 써도 됨).
+  - 빌드·압축·배포 채널을 `ids`로 묶는다: 유니버설 바이너리·tar.gz·cask는 `shadow`, zip·scoop은 `shadow-windows`. 묶지 않으면 cask가 Windows zip을, scoop이 macOS 파일을 집을 수 있다.
+  - 릴리스 워크플로는 그대로 macos-latest에서 실행(Windows 바이너리는 크로스 컴파일).
+  - 검증(이 Windows PC, goreleaser 2.20.3): `goreleaser check` 통과, 스냅샷 빌드로 tar.gz·zip 2개·cask·scoop 매니페스트 생성 확인 — 매니페스트는 64bit·arm64 zip만, cask는 macOS tar.gz만 가리킴. Windows exe 실행 확인. before 훅의 `go test ./...`가 Windows에서도 통과.
+  - `shadow update`: 실행 파일이 `scoop\apps\myshadowassassin\…`(또는 `$SCOOP` 아래)이면 Scoop 설치로 보고 `scoop update` → `scoop update myshadowassassin`. Scoop은 새 버전을 별도 폴더에 설치하고 `current`를 바꾸므로 실행 중인 exe를 덮어쓰지 않는다. 그 외 Windows 설치는 Scoop 설치 방법을 안내.
+  - 미적용: Windows 코드서명 — Scoop 다운로드는 MOTW(인터넷 출처 표시)가 붙지 않아 SmartScreen 경고 대상이 아니지만, 브라우저로 받은 zip은 경고가 날 수 있다.
 
 ### D16. 모드 2 — 개발 프로세스 (`internal/procs`)
 - 수집: `ps -U <uid>`(pid, ppid, %cpu, rss, etime, stat, tty, comm) + `ps -o args` + `lsof -a -d cwd -u <uid>` — 내 프로세스 전체를 명령 3번으로. 열린 포트는 `ports.ListeningByPID()`.
@@ -176,3 +185,63 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - 정렬: 오래된 순(오래 떠 있는 잊힌 프로세스가 주 관심사).
 - 종료: **PID로만** 지정(이름 매칭 없음, D8 원칙). 작업 루트 PID → 작업 전체, 하위 PID → 그 프로세스만. 모든 대상에 SIGTERM + **SIGCONT**(정지된 프로세스는 재개돼야 SIGTERM을 처리함) → 3초 대기 → `-f`면 남은 것 SIGKILL. 좀비는 종료로 판정.
 - 실측(이 머신): VS Code 터미널에서 5일 전 Ctrl+Z로 정지된 `uv run hezzi-chat`(AI_Streamer, 자식 python 1개)을 찾아냄.
+
+### D17. Windows 지원 구조 (Phase 7)
+- **OS별 파일 분리**: OS에 따라 달라지는 코드는 `*_unix.go`(`//go:build !windows`)와 `*_windows.go`로 나눈다. 공통 로직(분류·묶기·표시)은 그대로 두고, OS 경계는 작은 함수로 좁힌다.
+  - `proc.Terminate/Continue/Kill/Alive/IsZombie` (`internal/proc/signal_*.go`): ports·procs·models의 종료는 이 함수만 쓴다. `IsZombie`는 ports에서 proc으로 이동.
+  - `du.lstat` (`internal/du/stat_*.go`): 스캐너가 쓰는 메타데이터(디렉터리 여부, dev/ino, nlink, 할당 크기)만 담은 `stat` 구조체.
+  - `models.fileID` (`internal/models/fileid_*.go`): 파일 식별자. Windows는 `GetFileInformationByHandle`의 볼륨 일련번호 + 파일 인덱스(NTFS의 inode에 해당, 하드링크끼리 같음). 식별자를 못 얻으면 경로 해시(`pathID`)로 대체 — 0으로 두면 모든 blob이 "같은 파일"로 합쳐져 합계가 틀어진다.
+- **모드 게이트** (`internal/platform`): `platform.Check(mode)`가 미이식 모드에 안내 오류를 돌려준다. CLI는 서브커맨드 진입 시, TUI는 탭 로더에서 확인해 탭에 사유를 표시. 모드를 이식할 때마다 `platform.windows` 맵에 추가.
+- **Windows `du` 단순화(7-5에서 보완)**: 디렉터리 항목만 읽음(`os.Lstat`, 파일 열지 않음) → 크기는 논리 크기, 하드링크 미검출(pnpm store 이중 계산 가능), dev 항상 0. 정션·심링크는 `Mode().Type() != ModeDir`라 들어가지 않는다(AppData의 레거시 정션 루프 방지).
+- **경로 루프 종료**: Windows에서 `filepath.Dir("\\")`는 자기 자신을 돌려준다. 위로 올라가는 루프는 "부모 == 자신"이면 멈춘다(`ports.ResolveProject`가 무한 루프에 빠져 테스트가 10분간 멈춘 실제 사례).
+- **테스트**: macOS 동작(경로·ps/lsof·하드링크)을 전제한 테스트는 Windows에서 `t.Skip("…: ported to Windows in DEV_PLAN Phase 7-x")` — skip 메시지가 곧 이식 할 일 목록. 심링크가 필요한 테스트는 생성 실패 시 skip(개발자 모드가 꺼진 Windows는 심링크 불가, GitHub Windows 러너는 가능).
+- **CI**: `ci.yml`이 macos-latest + windows-latest 매트릭스, Windows도 bash 셸로 같은 단계(vet/test/gofmt).
+
+#### D17-1. 포트 모드 (7-2)
+- **소켓**: `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)`, IPv4·IPv6 각 1회 (`netstat -ano`와 같은 출처). 주소는 lsof와 같은 표기로 맞춘다(`0.0.0.0`/`::` → `*`, `127.0.0.1`, `[::1]`) → v4/v6 행 합치기와 BIND 열 로직을 그대로 공유. 표 파싱은 바이트 파서(`tcptable.go`)라 macOS에서도 테스트.
+- **프로세스 정보**(`proc/proc_windows.go`): 스냅샷 1회(Toolhelp32)로 PID·부모·이미지 이름, 대상 프로세스만 열어 `QueryFullProcessImageName`(경로), `K32GetProcessMemoryInfo`(작업 집합 = RSS 대응), `GetProcessTimes`(시작 시각), PEB의 `RTL_USER_PROCESS_PARAMETERS`(명령줄·작업 디렉터리). 원격 구조체는 **모든 포인터를 `uintptr`로 둔 자체 정의** 사용 — `x/sys/windows`의 PEB 타입은 Go 포인터 필드라 다른 프로세스 주소가 들어가면 GC가 잘못된 포인터로 볼 수 있다.
+- **열 수 없는 프로세스**: System·lsass 등 보호 프로세스와 SYSTEM 계정 서비스(tailscaled 등)는 이미지 이름만 알 수 있음 → 경로가 없으면 system으로 분류, 메모리·실행 시간은 `-`.
+- **분류**(D3 순서 그대로, 경로 판정만 OS별 `classify_*.go`): 이름은 `.exe` 제거·대소문자 무시, 경로는 `/` 정규화·대소문자 무시(`paths.go`). `%SystemRoot%` → system, `Program Files`·`Program Files (x86)`·`ProgramData`·`~\AppData` → app(런타임 규칙이 먼저라 AppData의 python은 dev), `~\AppData\Local\Programs\Ollama\` → app(Ollama.app과 같은 취급), 홈 아래(AppData 제외) → dev. 프로젝트 판정도 AppData는 제외.
+- **명령 요약**: Windows 명령줄은 한 문자열이라 따옴표 규칙(CommandLineToArgvW와 같은 백슬래시·따옴표 처리)으로 나눈다. venv의 `Scripts\`도 `bin/`처럼 실행 파일 이름만.
+- **종료**: `TerminateProcess`(작업 관리자의 "작업 끝내기"와 같음). Windows에는 SIGTERM이 없어 일반 프로세스에 정상 종료를 요청할 수단이 없다 — 콘솔 Ctrl+C 주입은 같은 콘솔의 다른 프로세스까지 받는 문제가 있어 채택하지 않음(사용자 결정). 따라서 Windows에서 `-f`는 차이가 없다. 살아 있는지는 핸들의 `WaitForSingleObject(0)`.
+- 실측(이 PC): LISTEN 41개(v4 26 + v6 15) → 기본 화면은 개발 서버 2개(python :8880 TTS 서버, :8890 스케줄러)만, 나머지 25개는 system/app/other로 숨김.
+- **Docker Desktop(WSL2)** 실측(2026-12-02, Docker 29.10.1): `-p 18080:80`이면 `com.docker.backend.exe`가 `0.0.0.0`·`[::]`를, **`wslrelay.exe`가 `127.0.0.1`·`[::1]`을 따로** 점유한다. `-p 127.0.0.1:18081:80`이면 backend만 점유한다. backend는 기존 `dockerBackends`로 컨테이너에 치환된다(이름·이미지·BIND all/local 정상). wslrelay 행은 app으로 `--all`에서만 보인다(같은 포트의 WSL localhost 중계).
+- **프로그램 이름 없는 명령줄**: Windows는 명령줄이 프로그램으로 시작하지 않아도 된다(wslrelay: `" --mode 1 --vm-id …"`). Windows에서만 첫 토큰이 `-`로 시작하면 실행 파일 이름을 앞에 붙인다(macOS 로그인 셸의 argv[0] `-zsh`와 구분하려고 OS별 상수 `argv0Optional`).
+- **docker CLI 위치**: Docker Desktop은 설치 후 새로 연 터미널에만 PATH가 잡힌다(VS Code 통합 터미널은 VS Code 재시작 전까지 예전 PATH). Windows에서는 PATH에 없으면 `%ProgramFiles%\Docker\Docker\resources\bin\docker.exe`를 쓴다(`dockerExe()`, 조회 `docker ps`·종료 `docker stop` 공통). 없으면 컨테이너 행이 사라지고 backend 포트가 app으로 숨겨지는 것을 실측으로 확인.
+
+#### D17-2. 프로세스 모드 (7-3)
+- **내 프로세스**(`proc.ListUser`): 스냅샷의 모든 프로세스를 열어 토큰 사용자 SID가 내 것과 같은 것만. 열 수 없는 것(다른 사용자·보호)은 제외. 메모리 읽기가 거부되면 제한 권한만으로 경로·메모리·시각은 채운다.
+- **CPU**: 두 번 읽은 CPU 시간(커널+사용자) 차이 ÷ 경과 시간 × 100(1코어 기준, ps %cpu와 같은 단위). Windows의 프로세스 CPU 시간은 약 15.6ms 단위로 갱신돼 200ms 샘플은 7.8% 단위로 끊겼다(실측) → **500ms**(3.1% 단위). `shadow procs` 전체 약 0.7초.
+- **부모 종료(`ParentGone`)**: Windows는 고아를 다시 입양하지 않아 PPID가 죽은 부모 번호로 남고, 그 번호는 재사용될 수 있다. 스냅샷에 PPID가 없거나 그 프로세스가 자식보다 나중에 시작됐으면 종료로 판정. 부모를 열 수 없으면(다른 사용자 — 예: 작업 스케줄러가 띄운 셸) 살아 있는 것으로 본다. procs의 부모 따라가기(`parentOf`)도 "부모가 자식보다 늦게 시작" 이면 끊는다.
+- **상태**(사용자 결정, `os_windows.go`): 고아(부모 종료) → 실행(터미널)(조상 12단계 안에 셸) → 터미널 없음. Windows에는 작업 제어(&, Ctrl+Z)도 TTY도 없어 백그라운드·정지됨은 나오지 않는다. 숨김 창으로 실행된 셸(작업 스케줄러의 `powershell -WindowStyle Hidden`)도 셸이라 "실행(터미널)"로 표시된다.
+- **시작한 곳**: 조상 중 처음 알아보는 앱(VS Code, Cursor, Windows Terminal, Claude Code, JetBrains, Visual Studio, 탐색기). 시작 메뉴에서 연 PowerShell 창처럼 셸 바로 위가 탐색기면 셸 이름, 체인이 끊기면(부모가 다른 사용자) 마지막으로 본 셸 이름, 고아면 `-`.
+- **제외**: 셸(cmd·powershell·pwsh·bash…), 콘솔 호스트(conhost·OpenConsole), 래퍼 판정에 `cmd /c`·`-Command` 추가(npm은 Windows에서 `cmd /d /s /c "vite"`로 스크립트 실행). 이름은 소문자·`.exe` 제거로 비교.
+- **앱에 번들된 런타임**(`ports.BundledRuntime`, macOS의 `.app/Contents/` 규칙 이전): Program Files·AppData의 앱 폴더 안 런타임은 제외하되, 런타임 설치 위치(`Program Files\nodejs`·`dotnet`·`Go`·`Java`·`Python*`, chocolatey)와 패키지 매니저 CLI 폴더는 예외.
+- **AppData의 개발 CLI 폴더**(포트 분류에도 적용): `AppData\Local\Microsoft\WinGet`(winget 포터블: uv 등), `AppData\Local\Programs\Python`, `AppData\Roaming\Python`·`npm`·`nvm`, `AppData\Local\pnpm`은 앱이 아니다. 처음엔 dev로 바로 분류했으나 winget으로 설치한 syncthing 데몬까지 잡혀서, Homebrew와 같은 취급(앱 아님 → 작업 폴더가 홈 아래면 dev, 아니면 other)으로 바꿨다.
+- **Windows venv**: `.venv\Scripts\python.exe`는 실행기라 실제 인터프리터(`AppData\Local\Programs\Python\…\python.exe`)를 자식으로 띄운다 → python이 두 겹, 포트는 자식이 연다. 작업 묶기로 한 작업이 된다.
+- 실측(이 PC): 기본 화면 작업 2개 — `고아 · AI_Streamer/services/tts · python server.py`(실행한 스크립트가 종료됨), `실행(터미널) · PowerShell · uv run --no-sync hezzi-scheduler (+3)`. `--all`에 syncthing·Riot(other).
+
+#### D17-3. 모델 모드 (7-4)
+- **세 신호는 그대로**(D5): 명령줄 패턴 → 런타임 API → "모델을 쥔 개발 프로세스". Windows에서 바뀐 것은 데이터 출처와 경로 처리뿐이다. 명령줄은 `ports.SplitCommand`(따옴표·프로그램 이름 누락), 경로 비교는 `ports.Within`(구분자·대소문자 무시), 실행 파일 이름은 `.exe`를 뗀다.
+- **"모델을 쥔 개발 프로세스" 신호의 Windows판**: 먼저 후보를 정한다(`ports.Classify`가 dev/service/other). 그다음 두 가지 중 하나면 행을 만든다.
+  1. **매핑된 모델 파일**: `VirtualQueryEx`로 `MEM_MAPPED` 뷰를 돌며 `K32GetMappedFileNameW`(NT 장치 경로 → `QueryDosDevice`로 드라이브 문자). 파일 핸들을 닫아도 매핑은 남아 lsof보다 넓게 잡는다. 후보만 조사한다(프로세스당 수 ms).
+  2. **전용 GPU 메모리 ≥ 256MB**: PDH `\GPU Process Memory(*)\Dedicated Usage`(작업 관리자와 같은 출처, GPU 제조사 무관). 인스턴스 이름 `pid_<n>_luid_…_phys_<k>`를 PID별로 합산한다. nvidia-smi는 WDDM에서 프로세스별 사용량을 N/A로 보여 쓸 수 없다.
+  - 신호 2가 필요한 이유(실측): Qwen3-TTS를 GPU에 올린 python은 **매핑된 가중치가 없었다**. transformers/PyTorch는 가중치를 GPU로 복사한 뒤 파일 매핑을 닫는다. 대신 VRAM 3.6GB와 `torch_cuda.dll`이 보였다.
+- **엔진 이름**: 로드된 DLL(Toolhelp `TH32CS_SNAPMODULE`). torch → `pytorch`, ggml/llama → `llama.cpp`, ctranslate2, tensorflow, onnxruntime 순(PyTorch 앱이 ONNX Runtime도 함께 로드하는 경우가 실제로 있었다). 없으면 실행 파일 이름(`python`).
+- **모델 이름**: 매핑 파일 이름(Ollama blob은 manifest 이름, HF는 저장소 이름) → `--model`/`--model_name_or_path` 등 플래그(파이썬의 `-m`은 모듈 플래그라 제외) → "(알 수 없음)". macOS는 이 경로에 항상 파일이 있어 기존과 같은 결과다.
+- **VRAM 열**: GPU 카운터가 있으면 모든 실행 중 모델(llama-server, Ollama 러너 포함)에 프로세스별 전용 GPU 메모리를 붙인다. 표의 MEM은 RSS와 VRAM 중 큰 값(D6).
+- **macOS 영향 없음**: `proc.GPUMemory`·`proc.Modules`는 macOS에서 nil(통합 메모리). `proc.OpenFiles`에 후보 PID 인자가 추가됐지만 macOS는 지금처럼 `lsof -u` 한 번이다.
+- 경로: llama.cpp 캐시는 `%LOCALAPPDATA%\llama.cpp`. Ollama(`~\.ollama\models`), HF(`~\.cache\huggingface\hub`), LM Studio(`~\.lmstudio`)는 macOS와 같다. Ollama 설치 폴더 `AppData\Local\Programs\Ollama` 안의 프로세스는 Ollama로 본다(Ollama.app과 같은 취급).
+- 실측(이 PC): `pytorch · Qwen/Qwen3-TTS-12Hz-0.6B-Base · 3.5GB · AI_Streamer/services/tts`(0.38초). HF 캐시에는 `refs`만 남은 중단된 다운로드 1건(0B)만 있었고, Qwen3-TTS 가중치는 표준 캐시 밖에 있다.
+
+#### D17-4. 패키지 모드 기반 (7-5a)
+- **디스크 스캐너**(`du/stat_windows.go`): 디렉터리 목록(`os.ReadDir` = FindNextFile)이 크기·속성을 함께 주므로 파일마다 `Lstat`을 부르지 않는다(`readDir`를 OS별로). 실측: 같은 폴더에서 초당 약 6만 → 28만~83만 파일. 첫 실행(디스크 캐시 비어 있음) `shadow pkg` 16.5초, 이후 0.6초.
+- **크기 = 디스크 할당량 근사**(탐색기의 "디스크 할당 크기"): 4KiB 클러스터 단위 올림(macOS 블록 기준과 같은 취지), 클라우드 자리표시자(OneDrive 온라인 전용: OFFLINE·RECALL 속성)는 0, 압축·sparse 파일만 `GetCompressedFileSizeW`로 실제 할당량. MFT 상주 작은 파일·볼륨별 클러스터 크기는 반영하지 않는다.
+- **하드링크 미검출**: 링크 수·파일 ID는 파일을 열어야(`GetFileInformationByHandle`) 알 수 있어 node_modules 규모에서는 너무 느리다 → pnpm store와 프로젝트 node_modules가 이중 계산될 수 있다(알려진 한계).
+- **휴지통**(사용자 결정, `pkgs/trash_windows.go`): `SHFileOperationW(FO_DELETE, FOF_ALLOWUNDO|FOF_NOCONFIRMATION|FOF_SILENT|FOF_NOERRORUI|FOF_WANTNUKEWARNING)`. shadow가 이미 확인을 받았으므로 일반 확인 창은 끄되, 휴지통에 못 들어가 **영구 삭제될 상황에서는 Windows가 경고 창으로 묻는다**(조용한 영구 삭제 없음). 이동 후 경로가 남아 있으면 실패로 본다. 실측: 휴지통 항목의 원래 위치까지 확인. macOS는 그대로 `~/.Trash` 이름 바꾸기(`trash_unix.go`).
+- **수집기 목록 OS별**(`collectors_*.go`): brew·Xcode·CocoaPods는 `//go:build !windows`. 도움말·안내의 대상 목록은 `pkgs.CollectorNames()`로 생성.
+- **node(Windows)**: 설치판(`C:\Program Files\nodejs`, 삭제는 설정 안내), nvm-windows(`NVM_HOME` 또는 `%APPDATA%\nvm\vX`, `nvm uninstall`), fnm, volta. 버전 폴더의 `node_modules`는 그 버전의 `npm.cmd`로, 기본 prefix `%APPDATA%\npm\node_modules`는 PATH의 npm으로 삭제. 캐시는 `%LOCALAPPDATA%`(npm-cache·Yarn·deno·node-gyp·pnpm·ms-playwright).
+- **python(Windows)**: python.org 설치판(사용자별 `%LOCALAPPDATA%\Programs\Python\PythonXYZ`, 전체 사용자 `C:\Program Files\PythonXYZ`; 삭제는 설정 안내), uv(`%APPDATA%\uv\python`), pyenv-win, conda. 패키지는 `Lib\site-packages`, 인터프리터는 루트의 `python.exe`. `pip --user`(`%APPDATA%\Python\PythonXYZ\site-packages`)는 같은 버전의 python.org 인터프리터로 삭제. 인터프리터를 찾은 뒤의 처리(패키지·런타임 항목)는 공통 `interpItems`.
+- **docker**: 조회(`docker system df`)와 삭제 실행 시 `ports.DockerExe()`(PATH에 없으면 Docker Desktop 기본 위치). 표시용 명령은 `docker …` 그대로 두고 실행 직전에 경로로 바꾼다(`toolPath`). 데몬이 꺼져 있으면 WSL 디스크(`%LOCALAPPDATA%\Docker\wsl\disk\docker_data.vhdx`)만 표시.
+- **프로젝트 탐색**: 홈의 `AppData`·`scoop` 제외, `Type() == ModeDir`만 들어감(심링크·정션 제외).
+- 실측(이 PC): 합계 43.3GB — 프로젝트 의존성 26.3GB(TTS 실험 venv 5개가 각 5GB 안팎), uv 캐시 16.1GB, go 캐시 623MB, python.org 3.12 146MB, uv python 51MB, pip 패키지 5개.

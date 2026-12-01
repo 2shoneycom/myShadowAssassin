@@ -195,7 +195,11 @@ func renderDisk(out io.Writer, rep models.DiskReport, color bool) {
 	for _, s := range srcs {
 		parts = append(parts, fmt.Sprintf("%s %s", s, ui.Bytes(rep.Totals[s])))
 	}
-	fmt.Fprintf(out, "\n  합계 %s  (%s)\n", ui.Bytes(rep.Total), strings.Join(parts, " · "))
+	if len(parts) > 0 {
+		fmt.Fprintf(out, "\n  합계 %s  (%s)\n", ui.Bytes(rep.Total), strings.Join(parts, " · "))
+	} else { // only empty entries (an interrupted download)
+		fmt.Fprintf(out, "\n  합계 %s\n", ui.Bytes(rep.Total))
+	}
 	if rep.Wasted > 0 {
 		msg := fmt.Sprintf("  중복 사본 %s — 한 곳만 남기면 확보 가능\n", ui.Bytes(rep.Wasted))
 		if color {

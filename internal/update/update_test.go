@@ -39,8 +39,9 @@ func TestDetect(t *testing.T) {
 	os.WriteFile(cask, []byte("x"), 0o755)
 	link := filepath.Join(root, "bin", "shadow")
 	os.MkdirAll(filepath.Dir(link), 0o755)
-	os.Symlink(cask, link)
-	if m := Detect(link); m != MethodBrew {
+	if err := os.Symlink(cask, link); err != nil {
+		t.Log("skipping symlink case (Windows without Developer Mode):", err)
+	} else if m := Detect(link); m != MethodBrew {
 		t.Errorf("symlink into Caskroom: %s", m)
 	}
 
@@ -51,6 +52,16 @@ func TestDetect(t *testing.T) {
 	os.WriteFile(gobin, []byte("x"), 0o755)
 	if m := Detect(gobin); m != MethodGoInstall {
 		t.Errorf("GOPATH/bin: %s", m)
+	}
+	scoop := filepath.Join(t.TempDir(), "scoop", "apps", ScoopApp, "current", "shadow.exe")
+	os.MkdirAll(filepath.Dir(scoop), 0o755)
+	os.WriteFile(scoop, []byte("x"), 0o755)
+	if m := Detect(scoop); m != MethodScoop {
+		t.Errorf("scoop app: %s", m)
+	}
+	t.Setenv("SCOOP", filepath.Join(t.TempDir(), "custom"))
+	if m := Detect(filepath.Join(os.Getenv("SCOOP"), "apps", ScoopApp, "0.8.0", "shadow.exe")); m != MethodScoop {
+		t.Errorf("scoop app under $SCOOP: %s", m)
 	}
 	if m := Detect(filepath.Join(t.TempDir(), "shadow")); m != MethodSource {
 		t.Errorf("other: %s", m)

@@ -2,7 +2,9 @@ package pkgs
 
 import (
 	"context"
+
 	"encoding/json"
+	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 	"math"
 	"os/exec"
 	"strconv"
@@ -13,16 +15,13 @@ import (
 // collectDocker asks the docker daemon for exact usage. If the daemon is not
 // running, it reports the VM disk file instead (never starts Docker).
 func collectDocker(e *Env) []Item {
-	if _, err := exec.LookPath("docker"); err != nil {
+	if ports.DockerExe() == "" {
 		return nil
 	}
 	raw := dockerOut("system", "df", "-v", "--format", "json")
 	if raw == nil {
 		var items []Item
-		for _, p := range []string{
-			e.H("Library", "Containers", "com.docker.docker", "Data", "vms", "0", "data", "Docker.raw"),
-			e.H(".orbstack", "data"),
-		} {
+		for _, p := range dockerVMDisks(e) {
 			if exists(p) {
 				items = append(items, Item{Manager: "docker", Kind: KindImage, Name: "Docker VM 디스크", Path: p,
 					Note:   "데몬이 꺼져 있어 상세 내역 없음 — Docker 실행 후 다시 확인",
@@ -37,7 +36,7 @@ func collectDocker(e *Env) []Item {
 func dockerOut(args ...string) []byte {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "docker", args...).Output()
+	out, err := exec.CommandContext(ctx, ports.DockerExe(), args...).Output()
 	if err != nil {
 		return nil
 	}

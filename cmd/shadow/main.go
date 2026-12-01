@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
+	"github.com/2shoneycom/myShadowAssassin/internal/platform"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 	"github.com/2shoneycom/myShadowAssassin/internal/proc"
 	"github.com/2shoneycom/myShadowAssassin/internal/tui"
@@ -37,7 +39,7 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
   1) 패키지
   shadow pkg [대상...] [--flat] [--top N] [--json] [--root DIR] [--refresh]
                                          설치된 패키지·런타임·캐시·프로젝트 의존성과 용량
-                                         대상: node python brew go ruby rust java cocoapods xcode docker projects
+                                         대상: {{TARGETS}}
                                                또는 npm pip uv gem cargo gradle … (없으면 매니저별 요약)
                                          프로젝트 폴더 크기는 캐시됨 (--refresh 로 재측정)
   shadow pkg rm <ID>... | <manager> <이름[@버전]>... [-y] [--all] [--with-containers]
@@ -48,14 +50,14 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
 
   2) 프로세스
   shadow procs [--tree] [--all] [--json] 개발 중에 내가 실행한 프로세스 (python main.py, npm run dev, gcc …)
-                                         상태(실행·백그라운드·정지됨·고아), 시작한 곳(VS Code·Terminal…), 프로젝트
+                                         상태(실행·백그라운드·정지됨·고아 / Windows: 실행·터미널 없음·고아), 시작한 곳, 프로젝트
   shadow procs kill <PID>... [-f] [-y]   작업 종료 (작업 PID면 하위 프로세스까지, 하위 PID면 그것만)
 
   3) 포트
   shadow ports [--all] [--json]          내가 띄운 서버·포트 목록
   shadow ports kill <port>... [flags]    포트를 점유한 프로세스/컨테이너 종료
         --pid      인자를 포트가 아닌 PID로 해석
-    -f, --force    SIGTERM 후에도 살아 있으면 SIGKILL
+    -f, --force    SIGTERM 후에도 살아 있으면 SIGKILL (Windows는 항상 즉시 종료)
     -y, --yes      확인 없이 진행
 
   4) 모델
@@ -71,6 +73,11 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
   shadow version
 `
 
+// usageText fills in the package targets available on this OS.
+func usageText() string {
+	return strings.Replace(usage, "{{TARGETS}}", strings.Join(pkgs.CollectorNames(), " "), 1)
+}
+
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stdin); err != nil {
 		fmt.Fprintln(os.Stderr, "shadow:", err)
@@ -84,6 +91,11 @@ func run(args []string, out io.Writer, in io.Reader) error {
 			return tui.Run("")
 		}
 		return cmdPorts(nil, out) // piped: keep a plain-text default
+	}
+	if m, ok := modeOf(args[0]); ok {
+		if err := platform.Check(m); err != nil {
+			return err
+		}
 	}
 	switch args[0] {
 	case "tui", "ui":
@@ -123,12 +135,27 @@ func run(args []string, out io.Writer, in io.Reader) error {
 		fmt.Fprintln(out, versionString())
 		return nil
 	case "help", "--help", "-h":
-		fmt.Fprint(out, usage)
+		fmt.Fprint(out, usageText())
 		return nil
 	default:
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, usageText())
 		return fmt.Errorf("알 수 없는 명령: %s", args[0])
 	}
+}
+
+// modeOf maps a subcommand to its mode, for the per-OS support check.
+func modeOf(cmd string) (platform.Mode, bool) {
+	switch cmd {
+	case "procs", "proc", "process", "ps":
+		return platform.Procs, true
+	case "ports", "port", "p":
+		return platform.Ports, true
+	case "models", "model", "m":
+		return platform.Models, true
+	case "pkg", "pkgs":
+		return platform.Pkg, true
+	}
+	return "", false
 }
 
 // parseFlags parses flags that may appear before or after positional args.
@@ -148,6 +175,9 @@ func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func cmdPorts(args []string, out io.Writer) error {
+	if err := platform.Check(platform.Ports); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("ports", flag.ContinueOnError)
 	all := fs.Bool("all", false, "show every listening port, including system/app/tool")
 	fs.BoolVar(all, "a", false, "alias of --all")

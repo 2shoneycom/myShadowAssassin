@@ -126,7 +126,7 @@ func renderSummary(out io.Writer, items []pkgs.Item, color bool) {
 	}
 	t.Render(out)
 	fmt.Fprintf(out, "\n  합계 %s · 항목 %d개\n", ui.Bytes(total), len(items))
-	hint := "  상세: shadow pkg <node|python|brew|xcode|docker|projects|npm|pip…>   전체: shadow pkg --flat --top 50\n  캐시 정리: shadow pkg clean [대상]   삭제: shadow pkg rm <manager> <이름>"
+	hint := "  상세: shadow pkg <" + strings.Join(pkgs.CollectorNames(), "|") + "|npm|pip…>   전체: shadow pkg --flat --top 50\n  캐시 정리: shadow pkg clean [대상]   삭제: shadow pkg rm <manager> <이름>"
 	if color {
 		hint = ui.Dim + hint + ui.Reset
 	}
@@ -193,11 +193,10 @@ func bar(v, max int64, width int) string {
 	if max <= 0 {
 		return ""
 	}
-	n := int(float64(v) / float64(max) * float64(width))
-	if n == 0 && v > 0 {
-		return "▏"
+	if v <= 0 {
+		return ""
 	}
-	return strings.Repeat("█", n)
+	return ui.Bar(int(float64(v) / float64(max) * float64(width)))
 }
 
 // shadow pkg rm <id>...                       (ids from the ID column)

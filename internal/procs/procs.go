@@ -7,10 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
@@ -81,7 +79,8 @@ type Options struct {
 // Processes that are never "a dev process I ran": shells (also used as
 // transparent wrappers), interactive tools, and AI agent CLIs.
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true,
-	"tcsh": true, "csh": true, "ksh": true, "nu": true, "login": true}
+	"tcsh": true, "csh": true, "ksh": true, "nu": true, "login": true,
+	"cmd": true, "powershell": true, "pwsh": true} // Windows
 
 var ignoredNames = map[string]bool{
 	"vim": true, "nvim": true, "vi": true, "emacs": true, "nano": true, "hx": true, "micro": true,
@@ -89,7 +88,8 @@ var ignoredNames = map[string]bool{
 	"tmux": true, "screen": true, "zellij": true, "ssh": true, "mosh": true, "mosh-client": true,
 	"git": true, "sudo": true, "caffeinate": true, "open": true, "script": true, "ssh-agent": true,
 	"claude": true, "codex": true, "gemini": true, "cursor-agent": true, "copilot": true, "aider": true,
-	"shadow": true,
+	"shadow":  true,
+	"conhost": true, "openconsole": true, // Windows console hosts
 }
 
 // Apple's /usr/bin and /bin hold both everyday utilities (grep, head, sort…:
@@ -149,7 +149,7 @@ func build(all []*proc.Info, home string, self int, listening map[int][]int, opt
 	// wrappers (`sh -c "vite"`, env, nohup).
 	devParent := map[int]int{}
 	for pid := range kinds {
-		q := byPID[byPID[pid].PPID]
+		q := parentOf(byPID[pid], byPID)
 		for hops := 0; q != nil && hops < 6; hops++ {
 			if _, ok := kinds[q.PID]; ok {
 				devParent[pid] = q.PID
@@ -158,7 +158,7 @@ func build(all []*proc.Info, home string, self int, listening map[int][]int, opt
 			if !isWrapper(q) {
 				break
 			}
-			q = byPID[q.PPID]
+			q = parentOf(q, byPID)
 		}
 	}
 	devChildren := map[int][]int{}
@@ -172,7 +172,7 @@ func build(all []*proc.Info, home string, self int, listening map[int][]int, opt
 			continue
 		}
 		root := byPID[pid]
-		j := Job{PID: pid, Kind: kind, State: state(root), From: launcher(root, byPID),
+		j := Job{PID: pid, Kind: kind, State: state(root, byPID), From: launcher(root, byPID),
 			Uptime: root.Elapsed, Command: ports.Summarize(root.Exe, root.Args, root.Cwd)}
 		j.Project, j.ProjectDir = ports.ResolveProject(root.Cwd, home)
 
@@ -206,12 +206,12 @@ func classify(p *proc.Info, home string, opt Options) (ports.Kind, bool) {
 	if exe == "" {
 		return "", false
 	}
-	base := strings.TrimPrefix(filepath.Base(exe), "-") // "-zsh" (login shell)
+	base := progName(exe)
 	if shells[base] || ignoredNames[base] {
 		return "", false
 	}
 	// Runtimes bundled inside apps (an app's private python/node) are the app's.
-	if strings.Contains(exe, ".app/Contents/") && !strings.HasPrefix(exe, "/Applications/Postgres.app/") {
+	if ports.BundledRuntime(exe, home) {
 		if opt.All {
 			return ports.KindApp, false
 		}
@@ -230,100 +230,50 @@ func classify(p *proc.Info, home string, opt Options) (ports.Kind, bool) {
 	return "", false
 }
 
-// isSystemUtility: an everyday macOS command (grep, head, sleep…). ps reports
-// some executables by bare name ("head"), so also look them up in /usr/bin, /bin.
-var systemUtilityExists = func(base string) bool {
-	return exists("/usr/bin/"+base) || exists("/bin/"+base)
-}
-
-func isSystemUtility(exe, base string) bool {
-	if systemDevTools[base] {
-		return false
-	}
-	if strings.HasPrefix(exe, "/usr/bin/") || strings.HasPrefix(exe, "/bin/") {
-		return true
-	}
-	return !strings.Contains(exe, "/") && systemUtilityExists(base)
-}
-
 func exists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
 }
 
+// progName is the lower-case program name: "/bin/-zsh" (login shell) → "zsh",
+// "C:\…\PowerShell.exe" → "powershell".
+func progName(exe string) string {
+	return strings.ToLower(strings.TrimPrefix(ports.ExeName(exe), "-"))
+}
+
 func isWrapper(p *proc.Info) bool {
-	base := strings.TrimPrefix(filepath.Base(p.Exe), "-")
+	base := progName(p.Exe)
 	if wrappers[base] {
 		return true
 	}
-	// `sh -c "…"` runs a command for npm scripts, make, etc.; an interactive
-	// shell (no -c) is where the user typed the command — not a wrapper.
-	return shells[base] && strings.Contains(" "+p.Args+" ", " -c ")
+	// `sh -c "…"` runs a command for npm scripts, make, etc. (on Windows npm
+	// uses `cmd /d /s /c "…"`); an interactive shell is where the user typed
+	// the command — not a wrapper.
+	a := " " + strings.ToLower(p.Args) + " "
+	return shells[base] && (strings.Contains(a, " -c ") || strings.Contains(a, " /c ") || strings.Contains(a, " -command "))
 }
 
-func state(p *proc.Info) string {
-	switch {
-	case strings.HasPrefix(p.Stat, "T"):
-		return StateStopped
-	case p.TTY == "??" || p.TTY == "":
-		if p.PPID == 1 {
-			return StateOrphan
-		}
-		return StateNoTTY
-	case strings.Contains(p.Stat, "+"):
-		return StateFG
-	}
-	return StateBG
-}
-
-// launcher names the app or tool the job was started from by walking up the
-// parent chain; the nearest recognizable ancestor wins.
-func launcher(p *proc.Info, byPID map[int]*proc.Info) string {
-	if p.PPID == 1 {
-		return "launchd"
-	}
-	q := byPID[p.PPID]
+// hasShellAncestor: some ancestor (within a few hops) is a shell — the job was
+// started from a terminal.
+func hasShellAncestor(p *proc.Info, byPID map[int]*proc.Info) bool {
+	q := parentOf(p, byPID)
 	for hops := 0; q != nil && hops < 12; hops++ {
-		if name := launcherName(q.Exe); name != "" {
-			return name
+		if shells[progName(q.Exe)] {
+			return true
 		}
-		if q.PPID <= 1 {
-			break
-		}
-		q = byPID[q.PPID]
+		q = parentOf(q, byPID)
 	}
-	return "-"
+	return false
 }
 
-var knownApps = []struct{ marker, name string }{
-	{"Visual Studio Code.app", "VS Code"}, {"Cursor.app", "Cursor"}, {"Windsurf.app", "Windsurf"},
-	{"Zed.app", "Zed"}, {"iTerm.app", "iTerm2"}, {"Terminal.app", "Terminal"}, {"Warp.app", "Warp"},
-	{"Ghostty.app", "Ghostty"}, {"WezTerm.app", "WezTerm"}, {"kitty.app", "kitty"}, {"Alacritty.app", "Alacritty"},
-	{"IntelliJ IDEA", "IntelliJ"}, {"PyCharm", "PyCharm"}, {"WebStorm", "WebStorm"}, {"GoLand", "GoLand"},
-	{"Android Studio.app", "Android Studio"}, {"Xcode.app", "Xcode"},
-}
-
-func launcherName(exe string) string {
-	base := filepath.Base(exe)
-	switch base {
-	case "claude":
-		return "Claude Code"
-	case "codex":
-		return "Codex"
-	case "tmux":
-		return "tmux"
-	case "screen":
-		return "screen"
+// parentOf returns p's parent, or nil when it is unknown or the PID now
+// belongs to a younger process (Windows reuses the PID of an exited parent).
+func parentOf(p *proc.Info, byPID map[int]*proc.Info) *proc.Info {
+	q := byPID[p.PPID]
+	if q == nil || q == p || p.ParentGone || q.Elapsed+time.Second < p.Elapsed {
+		return nil
 	}
-	for _, a := range knownApps {
-		if strings.Contains(exe, a.marker) {
-			return a.name
-		}
-	}
-	if i := strings.Index(exe, ".app/Contents/"); i > 0 {
-		return strings.TrimSuffix(filepath.Base(exe[:i+4]), ".app")
-	}
-	return ""
+	return q
 }
 
 // ---- stopping --------------------------------------------------------------------
@@ -363,13 +313,13 @@ func Stop(j Job, force bool, grace time.Duration) error {
 		return errors.New("종료할 프로세스가 없습니다")
 	}
 	for _, pid := range pids {
-		syscall.Kill(pid, syscall.SIGTERM)
-		syscall.Kill(pid, syscall.SIGCONT)
+		proc.Terminate(pid)
+		proc.Continue(pid)
 	}
 	alive := waitGone(pids, grace)
 	if len(alive) > 0 && force {
 		for _, pid := range alive {
-			syscall.Kill(pid, syscall.SIGKILL)
+			proc.Kill(pid)
 		}
 		alive = waitGone(alive, 2*time.Second)
 	}
@@ -388,7 +338,7 @@ func waitGone(pids []int, d time.Duration) []int {
 	for {
 		var alive []int
 		for _, pid := range pids {
-			if syscall.Kill(pid, 0) == nil && !ports.IsZombie(pid) {
+			if proc.Alive(pid) {
 				alive = append(alive, pid)
 			}
 		}

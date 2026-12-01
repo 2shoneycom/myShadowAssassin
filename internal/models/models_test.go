@@ -146,7 +146,9 @@ func TestScanDiskDuplicates(t *testing.T) {
 	repo := filepath.Join(s.HF, "models--org--m-GGUF")
 	writeFile(t, filepath.Join(repo, "blobs", sha), big, 1)
 	os.MkdirAll(filepath.Join(repo, "snapshots", "rev"), 0o755)
-	os.Symlink(filepath.Join("..", "..", "blobs", sha), filepath.Join(repo, "snapshots", "rev", "m-Q4_K_M.gguf"))
+	if err := os.Symlink(filepath.Join("..", "..", "blobs", sha), filepath.Join(repo, "snapshots", "rev", "m-Q4_K_M.gguf")); err != nil {
+		t.Skip("symlinks not permitted here (Windows without Developer Mode):", err)
+	}
 
 	// LM Studio: a symlink to the HF blob (same inode → not a duplicate) and an
 	// unrelated model of a different size.

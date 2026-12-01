@@ -93,21 +93,6 @@ func NewEnv() *Env {
 
 func (e *Env) H(parts ...string) string { return filepath.Join(append([]string{e.Home}, parts...)...) }
 
-// Collectors in display order.
-var Collectors = []Collector{
-	{"node", collectNode},
-	{"python", collectPython},
-	{"brew", collectBrew},
-	{"go", collectGo},
-	{"ruby", collectRuby},
-	{"rust", collectRust},
-	{"java", collectJava},
-	{"cocoapods", collectCocoaPods},
-	{"xcode", collectXcode},
-	{"docker", collectDocker},
-	{"projects", collectProjects},
-}
-
 // CollectorNames lists valid group names.
 func CollectorNames() []string {
 	var out []string

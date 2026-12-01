@@ -7,7 +7,14 @@ on:
 
 jobs:
   test:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash # also on Windows (Git Bash), so the gofmt check works as-is
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

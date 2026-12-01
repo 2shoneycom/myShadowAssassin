@@ -1,6 +1,7 @@
 package pkgs
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -35,6 +36,7 @@ var depDirs = []depDir{
 var skipHomeDirs = map[string]bool{
 	"Library": true, "Applications": true, "Movies": true, "Music": true, "Pictures": true,
 	"Public": true, "go": true, "miniconda3": true, "anaconda3": true, "miniforge3": true,
+	"AppData": true, "scoop": true, // Windows: per-user app data, scoop's apps
 }
 
 // collectProjects walks the project roots (directories only, in parallel) and
@@ -56,7 +58,7 @@ func collectProjects(e *Env) []Item {
 			names[en.Name()] = true
 		}
 		for _, en := range ents {
-			if !en.IsDir() { // symlinks are not followed
+			if en.Type() != fs.ModeDir { // symlinks and Windows junctions are not followed
 				continue
 			}
 			name := en.Name()
