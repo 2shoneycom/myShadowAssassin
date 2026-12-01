@@ -48,14 +48,15 @@
 - ⏳ 후속: 디스크 모델 삭제(Ollama `ollama rm`, HF/LM Studio 폴더)
 - ⏳ 후속: 포트/모델 탭 자동 새로고침 주기
 
-## Phase 5 — 배포 🔄
+## Phase 5 — 배포 ✅
 - ✅ 모듈 경로 `github.com/2shoneycom/myShadowAssassin`, MIT LICENSE, README
 - ✅ 버전 주입(ldflags + VCS 정보 대체), `make install` / `make release-check`
 - ✅ `.goreleaser.yaml`: macOS 유니버설 바이너리, tar.gz + checksums, Homebrew cask(`myshadowassassin`, quarantine 제거 install_steps)
 - ✅ GitHub Actions: `ci.yml`(vet/test/gofmt), `release.yml`(태그 푸시 → GoReleaser)
 - ✅ 로컬 검증: `goreleaser check`, 스냅샷 빌드, 생성된 cask를 임시 tap으로 실제 설치·실행·제거
-- ⏳ (사용자) GitHub 저장소 생성·푸시, `homebrew-tap` 저장소 생성, PAT 시크릿 등록, 첫 태그 `v0.5.0` 푸시 — 절차는 `report/2026-12-01-phase5-release.md`
-- ⏳ 첫 릴리스 후: 실제 `brew install 2shoneycom/tap/myshadowassassin` 확인
+- ✅ (사용자) GitHub 저장소·`homebrew-tap` 생성, PAT 시크릿 등록 — 절차는 `report/2026-12-01-phase5-release.md`
+- ✅ 첫 릴리스 v0.5.0(재시도 끝에 성공), v0.6.0 배포 — `brew install 2shoneycom/tap/myshadowassassin` 동작
+- ✅ `shadow update [--check]` (Homebrew 설치면 brew update && brew upgrade, 그 외는 방법 안내)
 - ⏳ 후속: Apple 코드서명·공증 (Developer ID 필요)
 
 ## Phase 6 — 모드 2: `shadow procs` ✅

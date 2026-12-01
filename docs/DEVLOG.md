@@ -1,5 +1,11 @@
 # DEVLOG.md
 
+## v0.07 — 2026-12-01 (커밋 예정)
+- `shadow update [--check]`: 최신 릴리스 확인 → Homebrew 설치면 `brew update` + `brew upgrade --cask myshadowassassin` 실행, go install/소스 빌드는 방법 안내. 도움말·README 반영.
+- 발단: 0.6.0 배포 후에도 터미널의 shadow가 0.5.0(로컬 brew tap 사본이 오래됨)이라 도움말에 procs가 없어 보였음 — 소스 도움말 문제가 아니었음.
+- 규칙 변경(CLAUDE.md): 커밋은 두 자리 `vX.XX`, 릴리스 태그는 변경 성격에 따른 세 자리 semver(수정 → 패치, 기능 → 마이너). 다음 릴리스 제안: 새 기능이므로 `v0.7.0`.
+- 보고서: `report/2026-12-01-update-command.md`
+
 ## v0.06 — 2026-12-01 (커밋 예정)
 - 첫 릴리스(v0.5.0) 실패 대응: GitHub Release 업로드는 성공, tap 갱신 단계에서 실패(tap 저장소가 빈 상태) → 재실행 시 `422 already_exists`.
 - `.goreleaser.yaml`에 `release.replace_existing_artifacts: true` (재실행 안전).

@@ -15,7 +15,11 @@
 brew install 2shoneycom/tap/myshadowassassin
 ```
 
-설치되는 명령 이름은 `shadow` 입니다.
+설치되는 명령 이름은 `shadow` 입니다. 업데이트는:
+
+```sh
+shadow update            # brew update && brew upgrade 를 대신 실행 (--check: 확인만)
+```
 
 <details>
 <summary>소스에서 빌드</summary>

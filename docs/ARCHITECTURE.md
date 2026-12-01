@@ -157,6 +157,10 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - tap 저장소는 **최소 1개 커밋(README 등)이 있어야** 한다 — 완전히 빈 저장소에는 goreleaser가 cask를 커밋하지 못한다(v0.5.0 첫 릴리스 실패 원인으로 추정).
 - `release.replace_existing_artifacts: true`: 앞 단계(릴리스 업로드)는 성공하고 뒤 단계(tap)에서 실패한 릴리스를 재실행하면, 이미 올라간 파일 때문에 `422 already_exists`로 실패하던 문제 방지.
 - 액션은 Node 24 기반 메이저(checkout@v7, setup-go@v7, goreleaser-action@v7) — Node 20 런타임 deprecated 경고 해소.
+- `shadow update`(`internal/update`): GitHub API `releases/latest`로 최신 태그 확인 → semver 비교 → 실행 파일의 실제 경로로 설치 방식 판별.
+  - Homebrew(`…/Caskroom/myshadowassassin/…`): 같은 prefix의 brew로 `brew update` → `brew upgrade --cask myshadowassassin`. `brew update`를 먼저 하는 이유: 로컬 tap 사본이 오래되면 brew가 새 버전을 모른다(0.6.0 배포 후 `brew info`가 0.5.0을 보던 실제 사례).
+  - 업그레이드 후 버전 확인은 `<prefix>/bin/shadow` 링크로 — 실행 중인 자신의 경로(이전 버전 Caskroom 폴더)는 업그레이드로 지워진다.
+  - `go install`/소스 빌드: 자동 실행하지 않고 해당 방법만 안내. 릴리스 빌드가 아니면(dev, git describe) 비교 불가로 표시.
 - 미적용: Apple 코드서명·공증(Developer ID 필요) — 현재는 quarantine 제거로 대응.
 
 ### D16. 모드 2 — 개발 프로세스 (`internal/procs`)

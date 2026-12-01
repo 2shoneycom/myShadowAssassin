@@ -67,6 +67,7 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
                                          모델 언로드 (Ollama/LM Studio는 언로드, 그 외는 프로세스 종료)
                                          이름이 여러 모델에 맞으면 --all 없이는 진행하지 않음
 
+  shadow update [--check]                최신 버전으로 업데이트 (Homebrew 설치면 brew update && brew upgrade 실행)
   shadow version
 `
 
@@ -116,6 +117,8 @@ func run(args []string, out io.Writer, in io.Reader) error {
 			}
 		}
 		return cmdPkg(args[1:], out)
+	case "update", "upgrade":
+		return cmdUpdate(args[1:], out)
 	case "version", "--version", "-v":
 		fmt.Fprintln(out, versionString())
 		return nil
