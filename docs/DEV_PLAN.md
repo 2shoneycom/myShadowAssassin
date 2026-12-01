@@ -93,11 +93,17 @@
 - ✅ 시작한 곳: VS Code·Cursor·Windows Terminal·Claude Code·JetBrains·Visual Studio·탐색기, 시작 메뉴에서 연 셸은 셸 이름(PowerShell)
 - ✅ 분류 보강(포트에도 적용): AppData 안 패키지 매니저 CLI 폴더(WinGet·Python·npm·pnpm·nvm)는 앱이 아님 → 홈 규칙(작업 폴더)으로 판정
 - ✅ 확인 창의 종료 방식 문구를 OS별로(`proc.StopDesc`: Windows "즉시 종료")
-- ⏳ 후속: `proc.ListAll` Windows판은 7-4(모델)에서
+- ✅ `proc.ListAll` Windows판 — 7-4에서 완료
 
-### 7-4 — 모드 4 모델 ⏳
-- ⏳ 저장 경로 보정(`%LOCALAPPDATA%\llama.cpp` 등), Ollama/LM Studio API·명령줄 감지
-- ⏳ (제안, 검토 필요) 엔진 무관 감지: GPU 사용 프로세스(성능 카운터 `GPU Process Memory`) + 로드된 라이브러리(torch_cuda·ggml·onnxruntime…) + 매핑된 가중치 파일(`.safetensors`/`.gguf`) → "기타 엔진" 행. 계기: 이 PC에서 Ollama·llama.cpp·LM Studio가 아닌 python 스크립트가 VRAM 4.2GB를 쓰고 있었음(nvidia-smi는 WDDM에서 프로세스별 VRAM을 N/A로 표시)
+### 7-4 — 모드 4 모델 ✅
+- ✅ `proc.ListAll` Windows판, 명령줄 감지(llama-server·ollama runner·mlx·vllm)를 Windows 명령줄·경로(따옴표, 대소문자, `\`)에 맞춤
+- ✅ Ollama Windows 설치 폴더(`AppData\Local\Programs\Ollama`) 인식, LM Studio Windows 경로(`\LM Studio\`, `~\.lmstudio\`)
+- ✅ llama.cpp 캐시 기본 경로 `%LOCALAPPDATA%\llama.cpp` (Ollama·HF·LM Studio 경로는 macOS와 같음)
+- ✅ 엔진 무관 감지(사용자 결정): 개발 프로세스 중 전용 GPU 메모리 256MB 이상(PDH `GPU Process Memory`) 또는 모델 파일 매핑(`VirtualQueryEx`+`GetMappedFileName`, lsof 대응) → 엔진은 로드된 DLL(PyTorch·llama.cpp·ONNX Runtime·CTranslate2·TensorFlow), 모델은 매핑 파일 → `--model` 계열 플래그
+- ✅ 모든 실행 중 모델 행에 프로세스별 VRAM 표시(Windows)
+- ✅ 수정: 디스크 합계 줄 빈 괄호 `합계 0B  ()` (모든 OS)
+- ⏳ 후속: Ollama·LM Studio 실측 — 사용자 결정으로 설치하지 않음, 단위 테스트로만 확인
+- ⏳ 후속: 표준 캐시 밖에 받은 모델(이 PC의 Qwen3-TTS) — "흩어진 모델 파일 탐색"(Phase 2·3 후속)과 함께
 
 ### 7-5 — 모드 1 패키지 ⏳
 - ⏳ `du` 보완: 할당 크기, 하드링크(pnpm store), OneDrive 등 클라우드 자리표시자 파일

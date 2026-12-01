@@ -97,8 +97,9 @@ func ListAll() ([]*Info, error) {
 }
 
 // OpenFiles returns, per PID, the paths of regular files opened by the current
-// user's processes whose path satisfies keep.
-func OpenFiles(uid int, keep func(path string) bool) map[int][]string {
+// user's processes whose path satisfies keep. One lsof call covers every
+// process of uid, so pids (the candidates the Windows version inspects) is unused.
+func OpenFiles(uid int, pids []int, keep func(path string) bool) map[int][]string {
 	res := map[int][]string{}
 	raw, _ := exec.Command("lsof", "-nP", "-u", strconv.Itoa(uid), "-Fpn").Output()
 	pid := 0
@@ -153,3 +154,10 @@ func ListUser(uid int) ([]*Info, error) {
 	}
 	return out, nil
 }
+
+// GPUMemory: macOS has unified memory with no per-process GPU figure (D6), so
+// there is nothing to report.
+func GPUMemory() map[int]int64 { return nil }
+
+// Modules: not needed on macOS (no GPU-based detection there).
+func Modules(pid int) []string { return nil }

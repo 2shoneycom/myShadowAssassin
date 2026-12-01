@@ -61,7 +61,7 @@ type Stores struct {
 	HF        string // ~/.cache/huggingface/hub
 	LMStudio  string // ~/.lmstudio/models
 	LMBundled string // ~/.lmstudio/.internal/bundled-models (ships with the app)
-	LlamaCpp  string // ~/Library/Caches/llama.cpp
+	LlamaCpp  string // ~/Library/Caches/llama.cpp (Windows: %LOCALAPPDATA%\llama.cpp)
 }
 
 // DefaultStores resolves store paths from env vars and app settings.
@@ -72,7 +72,7 @@ func DefaultStores() Stores {
 		HF:        filepath.Join(home, ".cache", "huggingface", "hub"),
 		LMStudio:  filepath.Join(home, ".lmstudio", "models"),
 		LMBundled: filepath.Join(home, ".lmstudio", ".internal", "bundled-models"),
-		LlamaCpp:  filepath.Join(home, "Library", "Caches", "llama.cpp"),
+		LlamaCpp:  defaultLlamaCache(home),
 	}
 	if v := os.Getenv("OLLAMA_MODELS"); v != "" {
 		s.Ollama = v

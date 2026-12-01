@@ -1,5 +1,14 @@
 # DEVLOG.md
 
+## v0.12 — 2026-12-02 (커밋 예정)
+- Phase 7-4 완료: **Windows에서 모델 모드 동작** (`shadow models [-r|-d|--dup]`, `models stop`, TUI 4번 탭) — 이제 Windows에서 패키지 외 3개 모드 지원.
+- 엔진 무관 감지(사용자 결정): 개발 프로세스의 전용 GPU 메모리(PDH, ≥256MB) 또는 매핑된 모델 파일 → 엔진은 DLL로(PyTorch 등), 모델은 매핑 파일/`--model`로. 모든 행에 프로세스별 VRAM.
+- `proc` Windows: `ListAll`, `OpenFiles`(매핑 뷰 + NT 장치 경로 변환), `GPUMemory`, `Modules`.
+- 명령줄·경로 처리 Windows판(따옴표, 대소문자, `\`), Ollama·LM Studio Windows 경로, llama.cpp 캐시 `%LOCALAPPDATA%\llama.cpp`.
+- 수정: 디스크 합계 줄의 빈 괄호(`합계 0B  ()`).
+- 실측: GPU 4.2GB의 정체였던 TTS 서버를 `pytorch · Qwen/Qwen3-TTS-12Hz-0.6B-Base · 3.5GB`로 표시. mmap 테스트 프로세스로 매핑 파일 신호와 `models stop` 확인.
+- 보고서: `report/2026-12-02-windows-7-4-models.md`
+
 ## v0.11 — 2026-12-02 (커밋 예정)
 - Phase 7-3 완료: **Windows에서 프로세스 모드 동작** (`shadow procs [--tree] [--all]`, `procs kill`, TUI 2번 탭).
 - `proc.ListUser` Windows판: 토큰 SID로 내 프로세스, CPU 500ms 샘플, 부모 종료(PID 재사용 포함) 감지.

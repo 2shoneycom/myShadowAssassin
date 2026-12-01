@@ -52,6 +52,14 @@ func exeName(p string) string {
 	return b
 }
 
+// SplitCommand splits a command line into the program and its arguments,
+// with the OS's rules (Windows quoting, a missing program name).
+func SplitCommand(exe, args string) (string, []string) { return splitCommand(exe, args) }
+
+// Within reports whether path p is strictly inside dir (separator- and, on
+// Windows, case-insensitive).
+func Within(p, dir string) bool { return within(p, dir) }
+
 // splitCommand splits a command line into the program and its arguments.
 // The program path may contain spaces (".app/Contents/MacOS/Code Helper"): if
 // the command line starts with the known executable, it is taken as one token.

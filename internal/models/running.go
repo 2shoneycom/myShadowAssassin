@@ -73,18 +73,26 @@ func FindRunning(s Stores) []Running {
 		out = append(out, r)
 	}
 
-	// Generic: dev processes (python, node, project binaries) holding model files open.
-	open := proc.OpenFiles(os.Getuid(), func(path string) bool { return isModelFile(path, s) })
+	// Generic, any engine: dev processes (python, node, project binaries) that
+	// hold model files open (lsof / mapped views) or — where the OS reports it
+	// (Windows) — use a lot of dedicated GPU memory. Transformers/PyTorch copy
+	// the weights to the GPU and drop the file mapping, so only the GPU shows
+	// those (D17-3).
+	var cands []int
 	byPID := map[int]*proc.Info{}
 	for _, p := range procs {
 		byPID[p.PID] = p
-	}
-	for pid, files := range open {
-		p := byPID[pid]
-		if p == nil || detected[pid] || isLMStudioProc(p.Args) {
-			continue
+		if !detected[p.PID] && !isLMStudioProc(p.Args) {
+			if k := ports.Classify(p.Exe, "", home); k == ports.KindDev || k == ports.KindService || k == ports.KindOther {
+				cands = append(cands, p.PID)
+			}
 		}
-		if k := ports.Classify(p.Exe, "", home); k != ports.KindDev && k != ports.KindService && k != ports.KindOther {
+	}
+	open := proc.OpenFiles(os.Getuid(), cands, func(path string) bool { return isModelFile(path, s) })
+	gpu := proc.GPUMemory()
+	for _, pid := range cands {
+		p, files, vram := byPID[pid], open[pid], gpu[pid]
+		if len(files) == 0 && vram < minGPUModel {
 			continue
 		}
 		names := []string{}
@@ -93,16 +101,33 @@ func FindRunning(s Stores) []Running {
 				names = append(names, n)
 			}
 		}
-		out = append(out, Running{
-			Runtime: runtimeFromExe(p.Exe), Model: strings.Join(names, ", "), File: files[0],
-			PID: pid, RSS: p.RSS, Uptime: p.Elapsed, Command: ports.Summarize(p.Exe, p.Args, ""),
-		})
+		r := Running{Runtime: runtimeFromExe(p.Exe), Model: strings.Join(names, ", "),
+			PID: pid, RSS: p.RSS, VRAM: vram, Uptime: p.Elapsed, Command: ports.Summarize(p.Exe, p.Args, "")}
+		if len(files) > 0 {
+			r.File = files[0]
+		}
+		if r.Model == "" {
+			r.Model = modelFlag(p)
+		}
+		if r.Model == "" {
+			r.Model = "(알 수 없음)"
+		}
+		if fw := framework(proc.Modules(pid)); fw != "" {
+			r.Runtime = fw
+		}
+		out = append(out, r)
 		detected[pid] = true
 	}
 
 	out = mergeOllamaAPI(out)
 	if lmStudioUp {
 		out = append(out, lmStudioLoaded(lmWorkers)...)
+	}
+	// Per-process GPU memory for every runtime (llama-server, an Ollama runner…).
+	for i := range out {
+		if v := gpu[out[i].PID]; out[i].PID > 0 && v > out[i].VRAM {
+			out[i].VRAM = v
+		}
 	}
 
 	// Project of the process that launched the model (llama-server started in a repo, etc.).
@@ -129,14 +154,53 @@ func memOf(r Running) int64 {
 	return r.VRAM
 }
 
+// minGPUModel: a dev process using at least this much dedicated GPU memory is
+// taken to hold a model (a CUDA context alone is a few hundred MB at most).
+const minGPUModel = 256 << 20
+
+// modelFlag reads the model from the usual command-line flags of inference
+// scripts. Not -m: for python that is the module flag.
+func modelFlag(p *proc.Info) string {
+	_, args := ports.SplitCommand(p.Exe, p.Args)
+	return flagValue(args, "--model", "--model-path", "--model_path", "--model_name_or_path", "--model-name",
+		"--model_name", "--model-id", "--model_id", "--checkpoint", "--ckpt")
+}
+
+// framework names the inference library from the DLLs a process loaded
+// (Windows; nil elsewhere). Order matters: a PyTorch app may also load ONNX Runtime.
+func framework(modules []string) string {
+	has := func(prefixes ...string) bool {
+		for _, m := range modules {
+			for _, p := range prefixes {
+				if strings.HasPrefix(m, p) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	switch {
+	case has("torch_cuda", "torch_cpu", "torch.dll", "c10.dll"):
+		return "pytorch"
+	case has("ggml", "llama.dll", "libllama"):
+		return RtLlamaCpp
+	case has("ctranslate2"):
+		return "ctranslate2"
+	case has("tensorflow", "_pywrap_tensorflow"):
+		return "tensorflow"
+	case has("onnxruntime"):
+		return "onnxruntime"
+	}
+	return ""
+}
+
 // detectProcess recognizes inference servers by their command line.
 func detectProcess(p *proc.Info, s Stores, resolve func(string) string) (Running, bool) {
-	toks := strings.Fields(p.Args)
-	if len(toks) == 0 {
+	prog, args := ports.SplitCommand(p.Exe, p.Args)
+	if prog == "" {
 		return Running{}, false
 	}
-	base := filepath.Base(toks[0])
-	args := toks[1:]
+	base := strings.ToLower(ports.ExeName(prog))
 
 	r := Running{PID: p.PID, RSS: p.RSS, Uptime: p.Elapsed, Command: ports.Summarize(p.Exe, p.Args, "")}
 	switch {
@@ -150,8 +214,8 @@ func detectProcess(p *proc.Info, s Stores, resolve func(string) string) (Running
 		r.Port, _ = strconv.Atoi(flagValue(args, "--port"))
 		r.Context, _ = strconv.Atoi(flagValue(args, "-c", "--ctx-size"))
 		// Ollama runs llama-server (or `ollama runner`) on blobs from its own store.
-		if base == "ollama" || strings.Contains(p.Args, "Ollama.app/") ||
-			(r.File != "" && s.Ollama != "" && strings.HasPrefix(r.File, s.Ollama+"/")) {
+		if base == "ollama" || isOllamaInstall(p.Exe) || strings.Contains(p.Args, "Ollama.app/") ||
+			(r.File != "" && ports.Within(r.File, s.Ollama)) {
 			r.Runtime = RtOllama
 			r.Port = 0 // internal runner port; the API port is filled in by mergeOllamaAPI
 		}
@@ -195,7 +259,7 @@ func flagValue(args []string, names ...string) string {
 
 // nameFromPath turns a model file path into a readable model name.
 func nameFromPath(p string, s Stores, ollamaNames map[string]string) string {
-	if s.Ollama != "" && strings.HasPrefix(p, filepath.Join(s.Ollama, "blobs")+"/") {
+	if s.Ollama != "" && ports.Within(p, filepath.Join(s.Ollama, "blobs")) {
 		sha := strings.TrimPrefix(filepath.Base(p), "sha256-")
 		if n := ollamaNames[sha]; n != "" {
 			return n
@@ -205,17 +269,18 @@ func nameFromPath(p string, s Stores, ollamaNames map[string]string) string {
 		}
 		return "ollama blob " + sha
 	}
-	if i := strings.Index(p, "/models--"); i >= 0 {
-		rest := p[i+len("/models--"):]
+	if sp := filepath.ToSlash(p); strings.Contains(sp, "/models--") {
+		rest := sp[strings.Index(sp, "/models--")+len("/models--"):]
 		repo, _, _ := strings.Cut(rest, "/")
 		repo = strings.Replace(repo, "--", "/", 1)
 		return repo + " (" + filepath.Base(p) + ")"
 	}
-	if s.LMStudio != "" && strings.HasPrefix(p, s.LMStudio+"/") {
-		rel := strings.TrimPrefix(p, s.LMStudio+"/")
-		parts := strings.SplitN(rel, "/", 3)
-		if len(parts) >= 2 {
-			return parts[0] + "/" + parts[1]
+	if s.LMStudio != "" && ports.Within(p, s.LMStudio) {
+		if rel, err := filepath.Rel(s.LMStudio, p); err == nil {
+			parts := strings.SplitN(filepath.ToSlash(rel), "/", 3)
+			if len(parts) >= 2 {
+				return parts[0] + "/" + parts[1]
+			}
 		}
 	}
 	return filepath.Base(p)
@@ -226,20 +291,31 @@ func isModelFile(p string, s Stores) bool {
 	if strings.HasSuffix(lp, ".gguf") || strings.HasSuffix(lp, ".safetensors") {
 		return true
 	}
-	return s.Ollama != "" && strings.HasPrefix(p, filepath.Join(s.Ollama, "blobs")+"/sha256-")
+	return s.Ollama != "" && ports.Within(p, filepath.Join(s.Ollama, "blobs")) &&
+		strings.HasPrefix(filepath.Base(p), "sha256-")
 }
 
 func runtimeFromExe(exe string) string {
-	b := strings.ToLower(filepath.Base(exe))
+	b := strings.ToLower(ports.ExeName(exe))
 	if strings.HasPrefix(b, "python") {
 		return "python"
 	}
 	return b
 }
 
+// isLMStudioProc: the LM Studio app, its daemon (llmster) and its node workers
+// (~/.lmstudio/…), on macOS and Windows.
 func isLMStudioProc(args string) bool {
-	return strings.Contains(args, "LM Studio.app/") || strings.Contains(args, "/.lmstudio/") ||
-		strings.HasPrefix(filepath.Base(strings.Fields(args + " x")[0]), "llmster")
+	a := filepath.ToSlash(args)
+	prog, _ := ports.SplitCommand("", args)
+	return strings.Contains(a, "LM Studio.app/") || strings.Contains(a, "/.lmstudio/") ||
+		strings.Contains(a, "/LM Studio/") || strings.HasPrefix(strings.ToLower(ports.ExeName(prog)), "llmster")
+}
+
+// isOllamaInstall: an executable from Ollama's Windows install folder (the
+// server, and the runners it starts), like Ollama.app on macOS.
+func isOllamaInstall(exe string) bool {
+	return strings.Contains(strings.ToLower(filepath.ToSlash(exe)), "/appdata/local/programs/ollama/")
 }
 
 func containsAny(s string, subs ...string) bool {

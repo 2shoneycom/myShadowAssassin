@@ -148,3 +148,27 @@ func parseUserPSLine(line string) (*Info, bool) {
 	return &Info{PID: pid, PPID: ppid, CPU: cpu, RSS: rssKB * 1024, Elapsed: el,
 		Stat: f[5], TTY: f[6], Exe: rest}, true
 }
+
+// dosPath turns an NT device path from GetMappedFileName
+// ("\Device\HarddiskVolume3\Users\me\m.gguf") into a drive path ("C:\Users\me\m.gguf")
+// using the device → drive map. Unknown devices are returned unchanged.
+func dosPath(p string, devices map[string]string) string {
+	for dev, drive := range devices {
+		if strings.HasPrefix(p, dev+`\`) { // the separator keeps Volume1 from matching Volume10
+			return drive + p[len(dev):]
+		}
+	}
+	return p
+}
+
+// gpuInstancePID reads the PID from a "GPU Process Memory" counter instance
+// name like "pid_18300_luid_0x00000000_0x0000DBF8_phys_0".
+func gpuInstancePID(name string) (int, bool) {
+	rest, ok := strings.CutPrefix(name, "pid_")
+	if !ok {
+		return 0, false
+	}
+	n, _, _ := strings.Cut(rest, "_")
+	pid, err := strconv.Atoi(n)
+	return pid, err == nil
+}

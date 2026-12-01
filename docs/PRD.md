@@ -54,6 +54,7 @@
 ### 3.1 Windows 지원 (2026-12-01 결정, DEV_PLAN Phase 7)
 - 네 모드를 Windows(amd64/arm64)에서도 같은 명령·같은 TUI로 제공한다. 모드별로 이식하며, 아직 이식되지 않은 모드는 "Windows에서 아직 지원하지 않습니다"로 안내한다.
 - 패키지 모드의 Windows 범위: 언어별 매니저(npm/pnpm/yarn, pip/uv/pipx/conda, go, cargo 등) + **winget, scoop, chocolatey, Visual Studio/NuGet**. (brew·Xcode는 macOS 전용)
+- 모델 모드의 Windows 추가 기능(2026-12-02 결정): Ollama·llama.cpp·LM Studio가 아닌 엔진(PyTorch·ONNX 등으로 직접 띄운 모델)도 **GPU 메모리 사용량**으로 찾아 "기타 엔진" 행으로 보여준다. 실행 중 모델마다 프로세스별 VRAM을 표시한다. (macOS는 통합 메모리라 해당 없음)
 - 배포 방식(Scoop 버킷 / winget / zip)은 마지막 단계에서 결정.
 
 ## 4. 비목표 (현재)

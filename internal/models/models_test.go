@@ -3,7 +3,6 @@ package models
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -42,9 +41,6 @@ func TestQuantsAndFormat(t *testing.T) {
 }
 
 func TestDetectProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("macOS command lines and paths: ported to Windows in DEV_PLAN Phase 7-4")
-	}
 	s := Stores{Ollama: "/Users/me/.ollama/models", HF: "/Users/me/.cache/huggingface/hub"}
 	names := map[string]string{"abc123": "qwen3:1.7b"}
 	resolve := func(p string) string { return nameFromPath(p, s, names) }

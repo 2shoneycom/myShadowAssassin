@@ -73,3 +73,26 @@ func TestListUserSelf(t *testing.T) {
 	}
 	t.Error("own process not listed")
 }
+
+func TestDosPath(t *testing.T) {
+	dev := map[string]string{`\Device\HarddiskVolume1`: "D:", `\Device\HarddiskVolume10`: "C:"}
+	cases := map[string]string{
+		`\Device\HarddiskVolume10\Users\me\m.gguf`:     `C:\Users\me\m.gguf`,
+		`\Device\HarddiskVolume1\models\x.safetensors`: `D:\models\x.safetensors`,
+		`\Device\Mup\server\share\m.gguf`:              `\Device\Mup\server\share\m.gguf`, // unknown device: unchanged
+	}
+	for in, want := range cases {
+		if got := dosPath(in, dev); got != want {
+			t.Errorf("dosPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestGPUInstancePID(t *testing.T) {
+	if pid, ok := gpuInstancePID("pid_18300_luid_0x00000000_0x0000DBF8_phys_0"); !ok || pid != 18300 {
+		t.Errorf("got %d %v", pid, ok)
+	}
+	if _, ok := gpuInstancePID("_Total"); ok {
+		t.Error("non-pid instance")
+	}
+}

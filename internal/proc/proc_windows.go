@@ -56,12 +56,17 @@ func Cwds(pids []int) map[int]string {
 	return res
 }
 
-// Not yet ported (DEV_PLAN 7-4 models); that mode is gated by
-// internal/platform, so these are never reached from the CLI or TUI.
-var errNotPorted = errors.New("Windows에서 아직 지원하지 않습니다")
-
-func ListAll() ([]*Info, error)                                       { return nil, errNotPorted }
-func OpenFiles(uid int, keep func(path string) bool) map[int][]string { return map[int][]string{} }
+// ListAll returns every process that can be seen, with path, command line
+// and memory where the process can be opened.
+func ListAll() ([]*Info, error) {
+	var out []*Info
+	err := eachProcess(func(e *windows.ProcessEntry32) {
+		info := &Info{PID: int(e.ProcessID), PPID: int(e.ParentProcessID), Exe: windows.UTF16ToString(e.ExeFile[:])}
+		fill(info)
+		out = append(out, info)
+	})
+	return out, err
+}
 
 // cpuSample is how long ListUser watches CPU time to compute usage.
 const cpuSample = 500 * time.Millisecond

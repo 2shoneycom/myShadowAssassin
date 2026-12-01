@@ -213,3 +213,16 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - **AppData의 개발 CLI 폴더**(포트 분류에도 적용): `AppData\Local\Microsoft\WinGet`(winget 포터블: uv 등), `AppData\Local\Programs\Python`, `AppData\Roaming\Python`·`npm`·`nvm`, `AppData\Local\pnpm`은 앱이 아니다. 처음엔 dev로 바로 분류했으나 winget으로 설치한 syncthing 데몬까지 잡혀서, Homebrew와 같은 취급(앱 아님 → 작업 폴더가 홈 아래면 dev, 아니면 other)으로 바꿨다.
 - **Windows venv**: `.venv\Scripts\python.exe`는 실행기라 실제 인터프리터(`AppData\Local\Programs\Python\…\python.exe`)를 자식으로 띄운다 → python이 두 겹, 포트는 자식이 연다. 작업 묶기로 한 작업이 된다.
 - 실측(이 PC): 기본 화면 작업 2개 — `고아 · AI_Streamer/services/tts · python server.py`(실행한 스크립트가 종료됨), `실행(터미널) · PowerShell · uv run --no-sync hezzi-scheduler (+3)`. `--all`에 syncthing·Riot(other).
+
+#### D17-3. 모델 모드 (7-4)
+- **세 신호는 그대로**(D5): 명령줄 패턴 → 런타임 API → "모델을 쥔 개발 프로세스". Windows에서 바뀐 것은 데이터 출처와 경로 처리뿐이다. 명령줄은 `ports.SplitCommand`(따옴표·프로그램 이름 누락), 경로 비교는 `ports.Within`(구분자·대소문자 무시), 실행 파일 이름은 `.exe`를 뗀다.
+- **"모델을 쥔 개발 프로세스" 신호의 Windows판**: 먼저 후보를 정한다(`ports.Classify`가 dev/service/other). 그다음 두 가지 중 하나면 행을 만든다.
+  1. **매핑된 모델 파일**: `VirtualQueryEx`로 `MEM_MAPPED` 뷰를 돌며 `K32GetMappedFileNameW`(NT 장치 경로 → `QueryDosDevice`로 드라이브 문자). 파일 핸들을 닫아도 매핑은 남아 lsof보다 넓게 잡는다. 후보만 조사한다(프로세스당 수 ms).
+  2. **전용 GPU 메모리 ≥ 256MB**: PDH `\GPU Process Memory(*)\Dedicated Usage`(작업 관리자와 같은 출처, GPU 제조사 무관). 인스턴스 이름 `pid_<n>_luid_…_phys_<k>`를 PID별로 합산한다. nvidia-smi는 WDDM에서 프로세스별 사용량을 N/A로 보여 쓸 수 없다.
+  - 신호 2가 필요한 이유(실측): Qwen3-TTS를 GPU에 올린 python은 **매핑된 가중치가 없었다**. transformers/PyTorch는 가중치를 GPU로 복사한 뒤 파일 매핑을 닫는다. 대신 VRAM 3.6GB와 `torch_cuda.dll`이 보였다.
+- **엔진 이름**: 로드된 DLL(Toolhelp `TH32CS_SNAPMODULE`). torch → `pytorch`, ggml/llama → `llama.cpp`, ctranslate2, tensorflow, onnxruntime 순(PyTorch 앱이 ONNX Runtime도 함께 로드하는 경우가 실제로 있었다). 없으면 실행 파일 이름(`python`).
+- **모델 이름**: 매핑 파일 이름(Ollama blob은 manifest 이름, HF는 저장소 이름) → `--model`/`--model_name_or_path` 등 플래그(파이썬의 `-m`은 모듈 플래그라 제외) → "(알 수 없음)". macOS는 이 경로에 항상 파일이 있어 기존과 같은 결과다.
+- **VRAM 열**: GPU 카운터가 있으면 모든 실행 중 모델(llama-server, Ollama 러너 포함)에 프로세스별 전용 GPU 메모리를 붙인다. 표의 MEM은 RSS와 VRAM 중 큰 값(D6).
+- **macOS 영향 없음**: `proc.GPUMemory`·`proc.Modules`는 macOS에서 nil(통합 메모리). `proc.OpenFiles`에 후보 PID 인자가 추가됐지만 macOS는 지금처럼 `lsof -u` 한 번이다.
+- 경로: llama.cpp 캐시는 `%LOCALAPPDATA%\llama.cpp`. Ollama(`~\.ollama\models`), HF(`~\.cache\huggingface\hub`), LM Studio(`~\.lmstudio`)는 macOS와 같다. Ollama 설치 폴더 `AppData\Local\Programs\Ollama` 안의 프로세스는 Ollama로 본다(Ollama.app과 같은 취급).
+- 실측(이 PC): `pytorch · Qwen/Qwen3-TTS-12Hz-0.6B-Base · 3.5GB · AI_Streamer/services/tts`(0.38초). HF 캐시에는 `refs`만 남은 중단된 다운로드 1건(0B)만 있었고, Qwen3-TTS 가중치는 표준 캐시 밖에 있다.
