@@ -43,45 +43,7 @@ shadow
 `1` 패키지 · `2` 프로세스 · `3` 포트 · `4` 모델 탭. `/` 필터, `s` 정렬, `x` 종료/삭제, `?` 도움말, `q` 종료.
 삭제·종료는 **선택한 항목 하나**에만, 항상 확인 창을 거칩니다.
 
-### 프로세스 — 개발하다 실행해 둔 것
-
-```sh
-shadow procs              # 셸·에디터·시스템 유틸리티는 제외 (--all 로 에디터 도구 등 포함)
-shadow procs --tree       # 작업의 하위 프로세스까지
-shadow procs kill 69060   # 작업 PID → 하위 포함 종료, 하위 PID → 그것만 (-f 강제)
-```
-```
-PID    STATE   FROM     PROJECT      COMMAND                  CPU   MEM    UPTIME  PORTS
-69060  정지됨  VS Code  AI_Streamer  uv run hezzi-chat  (+1)  0.0%  944KB  5d21h
-```
-- 상태: 실행(터미널) · 백그라운드(`&`) · **정지됨**(Ctrl+Z) · 터미널 없음 · **고아**(부모 종료)
-- 어디서 시작했는지(VS Code, Terminal, iTerm2, tmux, Claude Code…)와 프로젝트, 열어둔 포트까지 보여줍니다.
-- `npm run dev → node vite`처럼 부모·자식을 한 줄로 묶습니다.
-
-### 포트 — 내가 띄운 서버
-
-```sh
-shadow ports              # 시스템·앱·에디터 포트는 숨김 (--all 로 모두)
-shadow ports kill 3000    # 확인 후 종료 (-f 강제, --pid PID로 지정)
-```
-```
-PORT   PID    KIND    PROJECT                   COMMAND                                  UPTIME  MEM     BIND
-:3000  18913  dev     PDF_Summary_OCR/frontend  node vite                                26m     14.4MB  local
-:5434  -      docker  pdfbrief-db               docker pgvector/pgvector:pg16            30 hours  -     local
-:8000  18850  dev     PDF_Summary_OCR/backend   python uvicorn app.main:app --port 8000  26m     8.0MB   local
-```
-
-### 모델 — 로컬 AI 모델
-
-```sh
-shadow models             # 메모리에 올라간 모델 + 디스크의 모델
-shadow models --dup       # 여러 곳에 중복 저장된 모델
-shadow models stop qwen   # Ollama/LM Studio는 언로드, 그 외는 프로세스 종료
-```
-Ollama · llama.cpp · LM Studio · MLX · vLLM 을 감지하고, 어느 프로젝트가 띄웠는지 보여줍니다.
-Ollama와 Hugging Face 캐시에 같은 GGUF가 두 번 받아져 있으면 해시로 찾아냅니다.
-
-### 패키지 — 설치된 것 전부와 용량
+### 1. 패키지 — 설치된 것 전부와 용량
 
 ```sh
 shadow pkg                       # 매니저별 요약
@@ -101,6 +63,44 @@ xcode       device     43     9.7GB   ███████
 - 프로젝트별 `node_modules` · `.venv` · `target` · `Pods` … 를 찾아 마지막 수정 시점과 함께 보여줍니다.
 - 하드링크(pnpm store)·마운트된 디스크 이미지(시뮬레이터 런타임)를 이중으로 세지 않습니다.
 - 모든 명령은 `--json` 출력을 지원합니다.
+
+### 2. 프로세스 — 개발하다 실행해 둔 것
+
+```sh
+shadow procs              # 셸·에디터·시스템 유틸리티는 제외 (--all 로 에디터 도구 등 포함)
+shadow procs --tree       # 작업의 하위 프로세스까지
+shadow procs kill 69060   # 작업 PID → 하위 포함 종료, 하위 PID → 그것만 (-f 강제)
+```
+```
+PID    STATE   FROM     PROJECT      COMMAND                  CPU   MEM    UPTIME  PORTS
+69060  정지됨  VS Code  AI_Streamer  uv run hezzi-chat  (+1)  0.0%  944KB  5d21h
+```
+- 상태: 실행(터미널) · 백그라운드(`&`) · **정지됨**(Ctrl+Z) · 터미널 없음 · **고아**(부모 종료)
+- 어디서 시작했는지(VS Code, Terminal, iTerm2, tmux, Claude Code…)와 프로젝트, 열어둔 포트까지 보여줍니다.
+- `npm run dev → node vite`처럼 부모·자식을 한 줄로 묶습니다.
+
+### 3. 포트 — 내가 띄운 서버
+
+```sh
+shadow ports              # 시스템·앱·에디터 포트는 숨김 (--all 로 모두)
+shadow ports kill 3000    # 확인 후 종료 (-f 강제, --pid PID로 지정)
+```
+```
+PORT   PID    KIND    PROJECT                   COMMAND                                  UPTIME  MEM     BIND
+:3000  18913  dev     PDF_Summary_OCR/frontend  node vite                                26m     14.4MB  local
+:5434  -      docker  pdfbrief-db               docker pgvector/pgvector:pg16            30 hours  -     local
+:8000  18850  dev     PDF_Summary_OCR/backend   python uvicorn app.main:app --port 8000  26m     8.0MB   local
+```
+
+### 4. 모델 — 로컬 AI 모델
+
+```sh
+shadow models             # 메모리에 올라간 모델 + 디스크의 모델
+shadow models --dup       # 여러 곳에 중복 저장된 모델
+shadow models stop qwen   # Ollama/LM Studio는 언로드, 그 외는 프로세스 종료
+```
+Ollama · llama.cpp · LM Studio · MLX · vLLM 을 감지하고, 어느 프로젝트가 띄웠는지 보여줍니다.
+Ollama와 Hugging Face 캐시에 같은 GGUF가 두 번 받아져 있으면 해시로 찾아냅니다.
 
 ## 안전장치
 
