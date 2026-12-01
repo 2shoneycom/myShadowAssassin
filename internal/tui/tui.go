@@ -10,10 +10,10 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"myshadowassassin/internal/models"
-	"myshadowassassin/internal/pkgs"
-	"myshadowassassin/internal/ports"
-	"myshadowassassin/internal/ui"
+	"github.com/2shoneycom/myShadowAssassin/internal/models"
+	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
+	"github.com/2shoneycom/myShadowAssassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
 
 type tab int

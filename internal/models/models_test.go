@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"myshadowassassin/internal/proc"
+	"github.com/2shoneycom/myShadowAssassin/internal/proc"
 )
 
 func TestOllamaName(t *testing.T) {

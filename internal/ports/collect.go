@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"myshadowassassin/internal/proc"
+	"github.com/2shoneycom/myShadowAssassin/internal/proc"
 )
 
 // Listener is one listening TCP port, joined with its owning process.

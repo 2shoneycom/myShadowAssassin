@@ -6,8 +6,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"myshadowassassin/internal/pkgs"
-	"myshadowassassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
+	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 )
 
 func press(m *model, keys ...string) tea.Cmd {

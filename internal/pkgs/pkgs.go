@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"myshadowassassin/internal/du"
+	"github.com/2shoneycom/myShadowAssassin/internal/du"
 )
 
 // Kinds of items.

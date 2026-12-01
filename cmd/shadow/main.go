@@ -10,17 +10,23 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
 
-	"myshadowassassin/internal/ports"
-	"myshadowassassin/internal/proc"
-	"myshadowassassin/internal/tui"
-	"myshadowassassin/internal/ui"
+	"github.com/2shoneycom/myShadowAssassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/proc"
+	"github.com/2shoneycom/myShadowAssassin/internal/tui"
+	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
 
-const version = "0.04"
+// Set at release time by goreleaser / `make build` via -ldflags -X.
+var (
+	version = "dev"
+	commit  = ""
+	date    = ""
+)
 
 const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니다.
 
@@ -94,7 +100,7 @@ func run(args []string, out io.Writer, in io.Reader) error {
 		}
 		return cmdPkg(args[1:], out)
 	case "version", "--version", "-v":
-		fmt.Fprintln(out, "shadow v"+version)
+		fmt.Fprintln(out, versionString())
 		return nil
 	case "help", "--help", "-h":
 		fmt.Fprint(out, usage)
@@ -364,4 +370,35 @@ func isTerminal() bool {
 		}
 	}
 	return true
+}
+
+// versionString: "shadow 0.5.0 (abc1234, 2026-12-01)". For plain `go build`
+// without ldflags it falls back to the VCS info Go embeds in the binary.
+func versionString() string {
+	v, c, d := version, commit, date
+	if bi, ok := debug.ReadBuildInfo(); ok && c == "" {
+		for _, s := range bi.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				c = s.Value
+			case "vcs.time":
+				d = s.Value
+			case "vcs.modified":
+				if s.Value == "true" {
+					v += "+dirty"
+				}
+			}
+		}
+	}
+	if len(c) > 7 {
+		c = c[:7]
+	}
+	if len(d) > 10 {
+		d = d[:10]
+	}
+	out := "shadow " + strings.TrimPrefix(v, "v")
+	if c != "" || d != "" {
+		out += " (" + strings.Trim(c+", "+d, ", ") + ")"
+	}
+	return out
 }

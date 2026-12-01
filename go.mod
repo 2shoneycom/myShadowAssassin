@@ -1,4 +1,4 @@
-module myshadowassassin
+module github.com/2shoneycom/myShadowAssassin
 
 go 1.27.4
 

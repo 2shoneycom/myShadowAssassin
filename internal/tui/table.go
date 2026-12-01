@@ -6,7 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"myshadowassassin/internal/ui"
+	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
 
 // row is one line of a list. cells are plain text; styles (optional, same

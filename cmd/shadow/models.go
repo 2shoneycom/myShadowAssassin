@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"myshadowassassin/internal/models"
-	"myshadowassassin/internal/ui"
+	"github.com/2shoneycom/myShadowAssassin/internal/models"
+	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
 
 func cmdModels(args []string, out io.Writer) error {

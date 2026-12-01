@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"myshadowassassin/internal/ports"
-	"myshadowassassin/internal/proc"
+	"github.com/2shoneycom/myShadowAssassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/proc"
 )
 
 // Runtime names for running models.

@@ -6,10 +6,13 @@
 |---|---|
 | 언어 | Go 1.27 (Homebrew 설치) |
 | 대상 OS | macOS (darwin/arm64 우선) |
-| 배포 형태 | 단일 바이너리 `shadow` |
+| 배포 형태 | 단일 유니버설 바이너리 `shadow` (arm64+amd64) — Homebrew tap `2shoneycom/tap/myshadowassassin` |
+| 모듈 경로 | `github.com/2shoneycom/myShadowAssassin` |
+| 릴리스 | GoReleaser v2 (`.goreleaser.yaml`) + GitHub Actions (`.github/workflows/release.yml`, `ci.yml`) |
+| 라이선스 | MIT |
 | 외부 의존성 | TUI만: `charm.land/bubbletea/v2` v2.2.0, `charm.land/lipgloss/v2` v2.1.1. 그 외 패키지는 표준 라이브러리만 |
 | 데이터 수집 | OS 명령(`lsof`, `ps`, `docker`) 호출 후 파싱. cgo 미사용 |
-| 빌드 | `make build` → `bin/shadow` / 테스트 `make test` |
+| 빌드 | `make build` → `bin/shadow` / 테스트 `make test` / 설치 `make install` / 릴리스 리허설 `make release-check` |
 
 ## 디렉터리 구조
 
@@ -139,3 +142,14 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - 삭제·종료는 **선택한 행 하나**에만, 항상 확인 창(y/n)을 거친다. CLI의 이름 매칭 모호성(D8)이 원천적으로 없다. 확인 창에 실행될 명령·선행 단계(docker 컨테이너 삭제)·영향(시뮬레이터 N대 실행 불가)을 그대로 보여준다. 자동 삭제 불가 항목은 창 없이 사유만 상태줄에 표시.
 - 패키지 탭: 매니저·종류 요약 → Enter로 해당 항목 목록 → Esc로 복귀, `f`로 전체 항목 목록, `c`로 선택 매니저의 캐시 일괄 정리.
 - 테스트: 모델에 `WindowSizeMsg`·로드 결과·키 입력을 직접 넣고 `render()` 결과와 상태를 검사(`tui_test.go`). 실제 pty 기동은 `script`로 확인.
+
+### D15. 배포 (Homebrew tap + GitHub Releases)
+- 흐름: semver 태그(`v0.5.0`) 푸시 → `release.yml`(macos-latest)에서 GoReleaser 실행 → GitHub Release에 유니버설 바이너리 tar.gz + checksums 업로드 → `2shoneycom/homebrew-tap` 저장소의 `Casks/myshadowassassin.rb` 자동 갱신.
+- 이름: brew 패키지는 `myshadowassassin` — 공식 Homebrew에 `shadow` cask(Shadow PC 앱)가 있어 충돌 회피. 실행 명령은 `shadow`.
+- macOS 전용 빌드(`goos: [darwin]`), CGO 없음, `universal_binaries`로 하나로 합침. **유니버설 바이너리 이름 기본값은 프로젝트명**이라 `name_template: shadow` 필수 — 빠뜨리면 cask의 `binary "shadow"`가 없어서 설치 실패(스냅샷 검증 중 발견).
+- GoReleaser 2.20 기준 `brews`(formula) 대신 `homebrew_casks`. 미서명 바이너리의 quarantine 제거는 `hooks.post.install_steps`(Homebrew `postflight_steps`, 선언형 `run`) — 구 `hooks.post.install`(Ruby `system_command`)은 v2.19부터 deprecated.
+  - Homebrew 7은 install step을 `sandbox-exec`로 실행하므로 `writable_paths`에 대상 파일을 넣어야 xattr 수정 가능. `must_succeed: false`로 실패해도 설치는 진행.
+  - 검증: 로컬 임시 tap에 `file://` cask를 만들어 실제 설치 → 다운로드 파일은 quarantined, postflight 단계 파싱·샌드박스 실행 확인, 설치된 바이너리에 quarantine 없음, `shadow version` 동작. 검증 후 언인스톨·untap.
+- 버전 주입: `-ldflags -X main.version/commit/date`. ldflags 없이 `go build` 하면 Go가 넣는 VCS 정보(`debug.ReadBuildInfo`)로 대체.
+- 비밀: tap 저장소 쓰기용 fine-grained PAT를 `HOMEBREW_TAP_GITHUB_TOKEN` 시크릿으로. 릴리스 자체는 기본 `GITHUB_TOKEN`(contents: write).
+- 미적용: Apple 코드서명·공증(Developer ID 필요) — 현재는 quarantine 제거로 대응.

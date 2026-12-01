@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"myshadowassassin/internal/pkgs"
-	"myshadowassassin/internal/ui"
+	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
+	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
 
 // managerGroup maps a manager name shown in the output to the collector that produces it.

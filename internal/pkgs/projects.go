@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"myshadowassassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 )
 
 // depDir describes a per-project dependency/build directory to look for.

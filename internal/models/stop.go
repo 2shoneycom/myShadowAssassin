@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"myshadowassassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 )
 
 // Match finds running models by PID or by (case-insensitive) model-name substring.

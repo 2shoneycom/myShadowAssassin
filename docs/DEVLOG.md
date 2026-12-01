@@ -1,5 +1,14 @@
 # DEVLOG.md
 
+## v0.05 — 2026-12-01 (커밋 예정)
+- Phase 5(배포) 로컬 준비 완료: 모듈 경로를 `github.com/2shoneycom/myShadowAssassin`로 변경, MIT LICENSE, README.
+- GoReleaser 설정(유니버설 바이너리, Homebrew cask `myshadowassassin`, quarantine 제거 install_steps), GitHub Actions(ci, release).
+- 버전 주입(`shadow version`: 버전·커밋·날짜), Makefile `install`/`release-check`.
+- 검증: 스냅샷 빌드 → 생성 cask를 임시 로컬 tap으로 실제 설치·실행 후 제거. 유니버설 바이너리 이름 버그(설치 실패 원인) 사전 발견·수정.
+- 로컬에 goreleaser 2.20.3 설치(brew).
+- 남은 일(사용자): GitHub/tap 저장소 생성, PAT 시크릿, 태그 `v0.5.0` 푸시.
+- 보고서: `report/2026-12-01-phase5-release.md`
+
 ## v0.04 — 2026-12-01 (커밋 예정)
 - Phase 4 완료: `shadow`(터미널) / `shadow tui [탭]` — 포트·모델·패키지 3탭 TUI (Bubble Tea v2, Lip Gloss v2).
 - 필터·정렬·새로고침, 선택 행 액션(포트 종료, 모델 언로드, 패키지 삭제·캐시 정리)은 항상 확인 창.
