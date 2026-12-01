@@ -31,9 +31,6 @@ func TestParsePSLineWithSpaces(t *testing.T) {
 }
 
 func TestLookupSelf(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ps/lsof: ported to Windows in DEV_PLAN Phase 7-2")
-	}
 	pid := os.Getpid()
 	m, err := Lookup([]int{pid, 999999, 0})
 	if err != nil {
@@ -62,7 +59,7 @@ func TestParseUserPSLine(t *testing.T) {
 
 func TestListUserSelf(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("ps/lsof: ported to Windows in DEV_PLAN Phase 7-2")
+		t.Skip("ps/lsof: ported to Windows in DEV_PLAN Phase 7-3")
 	}
 	list, err := ListUser(os.Getuid())
 	if err != nil {

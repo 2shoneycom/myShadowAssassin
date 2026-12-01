@@ -1,5 +1,15 @@
 # DEVLOG.md
 
+## v0.09 — 2026-12-01 (커밋 예정)
+- Phase 7-2 완료: **Windows에서 포트 모드 동작** (`shadow ports`, `ports kill`, TUI 3번 탭).
+- 소켓 `GetExtendedTcpTable`, 프로세스 정보 Toolhelp32 + PEB(명령줄·작업 디렉터리) + 작업 집합 메모리 + 시작 시각.
+- 분류 규칙 Windows판(시스템 폴더·보호 프로세스 → system, Program Files·AppData → app, 홈 → dev), 경로·이름 대소문자 무시, Windows 명령줄 따옴표 파서.
+- 종료는 `TerminateProcess` 즉시 종료 (사용자 결정). 도움말에 "Windows는 항상 즉시 종료" 표기.
+- `golang.org/x/sys`를 직접 의존성으로 (원래 간접 의존성).
+- `proc.go`를 OS 무관 파서 + `proc_unix.go`(ps/lsof)로 분리, ports의 lsof 호출을 `collect_unix.go`로.
+- 실측: 이 PC 기본 화면에 python 개발 서버 2개만 표시 — 앞서 GPU 4.2GB를 쓰던 프로세스는 `AI_Streamer/services/tts`의 TTS 서버(`server.py --model Qwen/Qwen3-TTS…`)로 확인.
+- 보고서: `report/2026-12-01-windows-7-2-ports.md`
+
 ## v0.08 — 2026-12-01 (커밋 예정)
 - Phase 7(Windows 지원) 시작, 7-1 기반 완료 — 브랜치 `feat/windows`. 사용자 결정: Windows 지원, 패키지 범위(winget·scoop·chocolatey·VS/NuGet), 배포 방식은 나중에.
 - Windows 빌드 통과: 종료 신호(`proc/signal_*`), 디스크 스캐너 stat(`du/stat_*`), 모델 파일 식별자(`models/fileid_*`, NTFS 볼륨+파일 인덱스)를 OS별 파일로 분리. ports·procs의 `syscall.Kill`을 `proc.Terminate/Kill/Alive`로 교체.

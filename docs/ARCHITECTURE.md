@@ -10,7 +10,7 @@
 | 모듈 경로 | `github.com/2shoneycom/myShadowAssassin` |
 | 릴리스 | GoReleaser v2 (`.goreleaser.yaml`) + GitHub Actions (`.github/workflows/release.yml`, `ci.yml`) |
 | 라이선스 | MIT |
-| 외부 의존성 | TUI만: `charm.land/bubbletea/v2` v2.2.0, `charm.land/lipgloss/v2` v2.1.1. 그 외 패키지는 표준 라이브러리만 |
+| 외부 의존성 | TUI: `charm.land/bubbletea/v2` v2.2.0, `charm.land/lipgloss/v2` v2.1.1. Windows API: `golang.org/x/sys` v0.47.0 (Go 팀 패키지, 원래 간접 의존성 → v0.09에서 직접 의존성). 그 외 표준 라이브러리만 |
 | 데이터 수집 | macOS: OS 명령(`lsof`, `ps`, `docker`) 호출 후 파싱. Windows: Win32 API(표준 `syscall`, 필요 시 `golang.org/x/sys/windows`). cgo 미사용 |
 | 빌드 | `make build` → `bin/shadow` / 테스트 `make test` / 설치 `make install` / 릴리스 리허설 `make release-check` |
 | 줄바꿈 | `.gitattributes`로 모든 텍스트 파일 LF 고정 (Windows `core.autocrlf=true`에서도 gofmt 통과) |
@@ -189,3 +189,12 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - **경로 루프 종료**: Windows에서 `filepath.Dir("\\")`는 자기 자신을 돌려준다. 위로 올라가는 루프는 "부모 == 자신"이면 멈춘다(`ports.ResolveProject`가 무한 루프에 빠져 테스트가 10분간 멈춘 실제 사례).
 - **테스트**: macOS 동작(경로·ps/lsof·하드링크)을 전제한 테스트는 Windows에서 `t.Skip("…: ported to Windows in DEV_PLAN Phase 7-x")` — skip 메시지가 곧 이식 할 일 목록. 심링크가 필요한 테스트는 생성 실패 시 skip(개발자 모드가 꺼진 Windows는 심링크 불가, GitHub Windows 러너는 가능).
 - **CI**: `ci.yml`이 macos-latest + windows-latest 매트릭스, Windows도 bash 셸로 같은 단계(vet/test/gofmt).
+
+#### D17-1. 포트 모드 (7-2)
+- **소켓**: `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)`, IPv4·IPv6 각 1회 (`netstat -ano`와 같은 출처). 주소는 lsof와 같은 표기로 맞춘다(`0.0.0.0`/`::` → `*`, `127.0.0.1`, `[::1]`) → v4/v6 행 합치기와 BIND 열 로직을 그대로 공유. 표 파싱은 바이트 파서(`tcptable.go`)라 macOS에서도 테스트.
+- **프로세스 정보**(`proc/proc_windows.go`): 스냅샷 1회(Toolhelp32)로 PID·부모·이미지 이름, 대상 프로세스만 열어 `QueryFullProcessImageName`(경로), `K32GetProcessMemoryInfo`(작업 집합 = RSS 대응), `GetProcessTimes`(시작 시각), PEB의 `RTL_USER_PROCESS_PARAMETERS`(명령줄·작업 디렉터리). 원격 구조체는 **모든 포인터를 `uintptr`로 둔 자체 정의** 사용 — `x/sys/windows`의 PEB 타입은 Go 포인터 필드라 다른 프로세스 주소가 들어가면 GC가 잘못된 포인터로 볼 수 있다.
+- **열 수 없는 프로세스**: System·lsass 등 보호 프로세스와 SYSTEM 계정 서비스(tailscaled 등)는 이미지 이름만 알 수 있음 → 경로가 없으면 system으로 분류, 메모리·실행 시간은 `-`.
+- **분류**(D3 순서 그대로, 경로 판정만 OS별 `classify_*.go`): 이름은 `.exe` 제거·대소문자 무시, 경로는 `/` 정규화·대소문자 무시(`paths.go`). `%SystemRoot%` → system, `Program Files`·`Program Files (x86)`·`ProgramData`·`~\AppData` → app(런타임 규칙이 먼저라 AppData의 python은 dev), `~\AppData\Local\Programs\Ollama\` → app(Ollama.app과 같은 취급), 홈 아래(AppData 제외) → dev. 프로젝트 판정도 AppData는 제외.
+- **명령 요약**: Windows 명령줄은 한 문자열이라 따옴표 규칙(CommandLineToArgvW와 같은 백슬래시·따옴표 처리)으로 나눈다. venv의 `Scripts\`도 `bin/`처럼 실행 파일 이름만.
+- **종료**: `TerminateProcess`(작업 관리자의 "작업 끝내기"와 같음). Windows에는 SIGTERM이 없어 일반 프로세스에 정상 종료를 요청할 수단이 없다 — 콘솔 Ctrl+C 주입은 같은 콘솔의 다른 프로세스까지 받는 문제가 있어 채택하지 않음(사용자 결정). 따라서 Windows에서 `-f`는 차이가 없다. 살아 있는지는 핸들의 `WaitForSingleObject(0)`.
+- 실측(이 PC): LISTEN 41개(v4 26 + v6 15) → 기본 화면은 개발 서버 2개(python :8880 TTS 서버, :8890 스케줄러)만, 나머지 25개는 system/app/other로 숨김.

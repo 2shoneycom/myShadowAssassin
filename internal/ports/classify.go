@@ -1,9 +1,6 @@
 package ports
 
-import (
-	"path/filepath"
-	"strings"
-)
+import "strings"
 
 // Kind is the category of a listening process. See ARCHITECTURE.md D3.
 type Kind string
@@ -13,8 +10,8 @@ const (
 	KindService Kind = "service" // DB / infra / local AI server
 	KindDocker  Kind = "docker"  // a port published by a container
 	KindTool    Kind = "tool"    // editor extensions & helpers (VS Code, Cursor…)
-	KindApp     Kind = "app"     // regular macOS apps
-	KindSystem  Kind = "system"  // macOS system daemons
+	KindApp     Kind = "app"     // regular apps
+	KindSystem  Kind = "system"  // OS daemons and services
 	KindOther   Kind = "other"
 )
 
@@ -29,6 +26,12 @@ var dockerBackends = map[string]bool{
 	"vpnkit-bridge":      true,
 	"OrbStack Helper":    true,
 	"orbstack-helper":    true,
+}
+
+// inSet looks a program name up in one of the name sets; on Windows names are
+// matched case-insensitively (keys are lower case).
+func inSet(set map[string]bool, name string) bool {
+	return set[name] || (foldCase && set[strings.ToLower(name)])
 }
 
 var toolPathMarkers = []string{
@@ -62,39 +65,36 @@ var runtimeNames = map[string]bool{
 	"jupyter": true, "jupyter-lab": true, "streamlit": true, "gradio": true,
 }
 
-var systemPrefixes = []string{"/System/", "/usr/libexec/", "/usr/sbin/", "/sbin/", "/Library/Apple/"}
-
 // Classify decides the Kind of a process from its executable path and cwd.
-// Rules are evaluated top to bottom; the first match wins.
+// Rules are evaluated top to bottom; the first match wins. The OS-specific
+// predicates (isBundledRunner, isApp, isSystem) are in classify_*.go.
 func Classify(exe, cwd, home string) Kind {
-	base := filepath.Base(exe)
+	base := exeName(exe)
 
-	if dockerBackends[base] {
+	if inSet(dockerBackends, base) {
 		return KindDocker
 	}
 	for _, m := range toolPathMarkers {
-		if strings.Contains(exe, m) {
+		if hasMarker(exe, m) {
 			return KindTool
 		}
 	}
 	// Inference runners bundled inside an AI app (Ollama's llama-server on a
 	// random port) are internals of that app, not servers I started.
-	if strings.Contains(exe, "Ollama.app/Contents/") {
+	if isBundledRunner(exe) {
 		return KindApp
 	}
-	if serviceNames[base] {
+	if inSet(serviceNames, base) {
 		return KindService
 	}
 	if isRuntime(base) || isGoRunBinary(exe) {
 		return KindDev
 	}
-	if strings.Contains(exe, ".app/Contents/") {
+	if isApp(exe, home) {
 		return KindApp
 	}
-	for _, p := range systemPrefixes {
-		if strings.HasPrefix(exe, p) {
-			return KindSystem
-		}
+	if isSystem(exe) {
+		return KindSystem
 	}
 	if underHome(exe, home) || underHome(cwd, home) {
 		return KindDev
@@ -103,22 +103,14 @@ func Classify(exe, cwd, home string) Kind {
 }
 
 func isRuntime(base string) bool {
-	if runtimeNames[base] {
+	if inSet(runtimeNames, base) {
 		return true
 	}
 	// python, python3, python3.12, Python
 	return strings.HasPrefix(strings.ToLower(base), "python")
 }
 
-// `go run` builds into $TMPDIR/go-build…/exe/<name>.
+// `go run` builds into $TMPDIR/go-build…/exe/<name> (%TEMP%\go-build…\exe\<name>.exe).
 func isGoRunBinary(exe string) bool {
-	return strings.Contains(exe, "/go-build") && strings.Contains(exe, "/exe/")
-}
-
-// underHome: p is inside home, but not home itself and not ~/Library.
-func underHome(p, home string) bool {
-	if p == "" || home == "" || !strings.HasPrefix(p, home+"/") {
-		return false
-	}
-	return !strings.HasPrefix(p, home+"/Library/")
+	return hasMarker(exe, "/go-build") && hasMarker(exe, "/exe/")
 }

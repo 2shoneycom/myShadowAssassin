@@ -76,15 +76,17 @@
 - ✅ `.gitattributes`(LF 고정), CI에 windows-latest 추가
 - ✅ 버그 수정: `ports.ResolveProject` 루트 경로 무한 루프
 
-### 7-2 — 모드 3 포트 ⏳
-- ⏳ LISTEN 소켓: `GetExtendedTcpTable`(TCP4/6, 소유 PID)
-- ⏳ 프로세스 정보(`proc.Lookup`): 실행 파일·명령줄·RSS·시작 시각·작업 디렉터리 — Toolhelp32 + `QueryFullProcessImageName` + PEB 읽기(명령줄·cwd)
-- ⏳ 분류 규칙 Windows판: `C:\Windows\`, `Program Files`, `AppData`, `%USERPROFILE%` 기준 (D3)
-- ⏳ 종료: Windows에는 SIGTERM이 없음 → 정상 종료 요청 방식 결정 후 `TerminateProcess`(`--force`)
-- ⏳ Docker Desktop(WSL2 백엔드) 포트 매핑
+### 7-2 — 모드 3 포트 ✅
+- ✅ LISTEN 소켓: `GetExtendedTcpTable`(TCP4/6, 소유 PID), 바이트 파서는 모든 OS에서 테스트
+- ✅ 프로세스 정보(`proc.Lookup`): Toolhelp32(PID·부모·이름) + `QueryFullProcessImageName` + 작업 집합 메모리 + 시작 시각 + PEB(명령줄·작업 디렉터리)
+- ✅ 분류 규칙 Windows판: `C:\Windows`·보호 프로세스 → system, `Program Files`·`ProgramData`·`AppData` → app, `%USERPROFILE%`(AppData 제외) → dev. 이름·경로 대소문자 무시 (D3, D17)
+- ✅ 명령 요약: Windows 명령줄 따옴표 규칙 파서, venv `Scripts\`, `.exe` 제거
+- ✅ 종료: `TerminateProcess` 즉시 종료 (사용자 결정 — Windows에는 SIGTERM이 없음)
+- ⏳ 후속: Docker Desktop(WSL2) 포트 매핑 실측 — 이 PC에 Docker가 없어 미검증
+- ⏳ 후속: WSL 안에서 띄운 개발 서버(`wslrelay.exe`가 포트를 대신 점유) 표시 방법
 
 ### 7-3 — 모드 2 프로세스 ⏳
-- ⏳ 내 프로세스 전체(`proc.ListUser`) — 세션/사용자 SID 기준, CPU
+- ⏳ 내 프로세스 전체(`proc.ListUser`, 지금은 미이식 오류) — 세션/사용자 SID 기준, CPU. `ListAll`도 (모델 모드와 공용)
 - ⏳ 제외 규칙 Windows판(셸: cmd/powershell/pwsh/conhost, 시스템 유틸리티 등), 시작한 곳(Windows Terminal·VS Code…)
 - ⏳ 상태: Ctrl+Z 정지 개념 없음 → 상태 표시 범위 재정의
 

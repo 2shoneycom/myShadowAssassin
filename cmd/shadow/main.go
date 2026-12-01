@@ -56,7 +56,7 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
   shadow ports [--all] [--json]          내가 띄운 서버·포트 목록
   shadow ports kill <port>... [flags]    포트를 점유한 프로세스/컨테이너 종료
         --pid      인자를 포트가 아닌 PID로 해석
-    -f, --force    SIGTERM 후에도 살아 있으면 SIGKILL
+    -f, --force    SIGTERM 후에도 살아 있으면 SIGKILL (Windows는 항상 즉시 종료)
     -y, --yes      확인 없이 진행
 
   4) 모델
