@@ -34,6 +34,8 @@
 ### 모드 3 — `shadow models` : 로컬 AI 모델 현황
 - 지금 메모리에 올라가 실행 중인 모델: Ollama, llama.cpp, LM Studio, MLX 등 런타임별로.
 - 디스크에 받아둔 모델 파일(GGUF/safetensors 등)과 용량, 중복 다운로드.
+- 모델을 어느 프로젝트가 띄웠는지(실행 디렉터리) 표시.
+- 실행 중 모델 언로드/종료 (`shadow models stop`).
 
 ## 3. 공통 요구사항
 - 사람이 읽기 좋은 표 출력 + `--json` 출력.

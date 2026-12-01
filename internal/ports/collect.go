@@ -158,12 +158,14 @@ func parseLsofListen(raw []byte) []socket {
 }
 
 // ResolveProject finds the git root above dir (stopping at home) and returns
-// a label ("repo" or "repo/sub/dir") and the root path. Falls back to dir itself. Empty for "/", home, ~/Library.
+// a label ("repo" or "repo/sub/dir") and the root path. Falls back to dir itself.
+// Empty for anything outside home, home itself, and ~/Library.
 func ResolveProject(dir, home string) (name, path string) {
 	if dir == "" || dir == "/" || dir == home {
 		return "", ""
 	}
-	if home != "" && strings.HasPrefix(dir, home+"/Library/") {
+	// Only directories under home are "my projects" ($TMPDIR, /usr/local… are not).
+	if home != "" && (!strings.HasPrefix(dir, home+"/") || strings.HasPrefix(dir, home+"/Library/")) {
 		return "", ""
 	}
 	for d := dir; d != "/" && d != home && d != "."; d = filepath.Dir(d) {

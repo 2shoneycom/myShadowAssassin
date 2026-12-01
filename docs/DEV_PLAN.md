@@ -14,13 +14,17 @@
 5. ✅ 표 출력 / `--json` / `--all`
 6. ✅ `shadow ports kill <port>` (`--pid`, `--force`, `-y`)
 
-## Phase 2 — 모드 3: `shadow models` ⏳
-1. ⏳ Ollama: `/api/ps`(실행 중), `/api/tags`(설치됨)
-2. ⏳ llama.cpp: `llama-server`/`llama-cli` 프로세스의 `-m` 인자에서 모델 경로 추출
-3. ⏳ LM Studio: `lms ps`, `:1234/v1/models`
-4. ⏳ MLX / HF transformers python 프로세스 감지
-5. ⏳ 실제 메모리 사용량(`phys_footprint`) 측정 방법 결정
-6. ⏳ 디스크 모델 파일 스캔(`~/.ollama`, `~/.cache/huggingface`, `~/.lmstudio`, `*.gguf`) + 중복 탐지
+## Phase 2 — 모드 3: `shadow models` ✅
+1. ✅ Ollama: `/api/ps`(실행 중) + manifests 직접 파싱(설치됨, 서버 꺼져 있어도 동작)
+2. ✅ llama.cpp: `llama-*` 프로세스의 `-m`/`-hf` 인자에서 모델 추출, Ollama 내부 러너와 구분
+3. ✅ LM Studio: 디스크(`downloadsFolder`) 스캔, 실행 중이면 `lms ps --json` (앱이 꺼져 있으면 호출 안 함)
+4. ✅ MLX / vLLM / SGLang 프로세스 감지 + 모델 파일을 열고 있는 개발 프로세스(lsof) 감지
+5. ✅ 메모리 측정 방식 결정: 프로세스 RSS (ARCHITECTURE D6)
+6. ✅ 디스크 모델 스캔(Ollama, HF hub, LM Studio, llama.cpp 캐시) + sha256/inode 기반 중복 탐지
+7. ✅ `shadow models stop` (Ollama keep_alive=0 언로드, LM Studio `lms unload`, 그 외 프로세스 종료)
+- ✅ LM Studio 실제 로드 상태 검증 (모델 워커 PID·메모리, 서버 포트, 앱 기본 포함 모델 스캔, `lms unload`)
+- ⏳ 후속: Ollama metadata가 없는 모델(gpt-oss 등)은 GGUF 헤더를 직접 읽어 파라미터/양자화 표시
+- ⏳ 후속: 홈 폴더 곳곳에 흩어진 `.gguf` 탐색 (Phase 3 디스크 스캐너 재사용)
 
 ## Phase 3 — 모드 1: `shadow pkg` ⏳
 1. ⏳ 병렬 디스크 용량 스캐너 (하드링크 inode 중복 제거, 결과 캐시)

@@ -21,6 +21,8 @@ func TestClassify(t *testing.T) {
 		{"/opt/homebrew/opt/postgresql@16/bin/postgres", "/", KindService},
 		{"/Applications/Postgres.app/Contents/Versions/16/bin/postgres", "/", KindService},
 		{"/opt/homebrew/bin/ollama", "/", KindService},
+		{"/Applications/Ollama.app/Contents/Resources/llama-server", "/", KindApp},
+		{"/Applications/Ollama.app/Contents/Resources/ollama", "/", KindApp},
 		{"/Applications/Docker.app/Contents/MacOS/com.docker.backend", "/", KindDocker},
 		{"/Users/me/.vscode/extensions/anthropic.claude-code-2.1/resources/native-binary/claude", "/Users/me/proj", KindTool},
 		{"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)", "/", KindApp},

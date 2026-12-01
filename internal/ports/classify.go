@@ -75,6 +75,11 @@ func Classify(exe, cwd, home string) Kind {
 			return KindTool
 		}
 	}
+	// Inference runners bundled inside an AI app (Ollama's llama-server on a
+	// random port) are internals of that app, not servers I started.
+	if strings.Contains(exe, "Ollama.app/Contents/") {
+		return KindApp
+	}
 	if serviceNames[base] {
 		return KindService
 	}

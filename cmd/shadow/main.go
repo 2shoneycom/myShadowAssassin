@@ -19,7 +19,7 @@ import (
 	"myshadowassassin/internal/ui"
 )
 
-const version = "0.01"
+const version = "0.02"
 
 const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니다.
 
@@ -29,7 +29,13 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
         --pid      인자를 포트가 아닌 PID로 해석
     -f, --force    SIGTERM 후에도 살아 있으면 SIGKILL
     -y, --yes      확인 없이 진행
-  shadow models                          (예정) 로컬 AI 모델 현황
+  shadow models [-r|-d|--dup] [--json]   로컬 AI 모델 (메모리에 올라간 것 + 디스크)
+        -r, --running  실행 중인 모델만
+        -d, --disk     디스크 모델만
+            --dup      중복 저장된 모델만
+  shadow models stop <이름|PID>... [-f] [-y] [--all]
+                                         모델 언로드 (Ollama/LM Studio는 언로드, 그 외는 프로세스 종료)
+                                         이름이 여러 모델에 맞으면 --all 없이는 진행하지 않음
   shadow pkg                             (예정) 설치된 패키지와 용량
   shadow version
 `
@@ -51,7 +57,12 @@ func run(args []string, out io.Writer, in io.Reader) error {
 			return cmdPortsKill(args[2:], out, in)
 		}
 		return cmdPorts(args[1:], out)
-	case "models", "pkg":
+	case "models", "model", "m":
+		if len(args) > 1 && args[1] == "stop" {
+			return cmdModelsStop(args[2:], out, in)
+		}
+		return cmdModels(args[1:], out)
+	case "pkg":
 		fmt.Fprintf(out, "'%s' 모드는 아직 구현 전입니다. (docs/DEV_PLAN.md 참고)\n", args[0])
 		return nil
 	case "version", "--version", "-v":

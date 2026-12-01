@@ -32,7 +32,7 @@ func Lookup(pids []int) (map[int]*Info, error) {
 	list := joinInts(pids)
 
 	// ps exits 1 when some PIDs no longer exist; keep whatever it printed.
-	raw, _ := exec.Command("ps", "-o", "pid=,ppid=,rss=,etime=,comm=", "-p", list).Output()
+	raw, _ := exec.Command("ps", "-ww", "-o", "pid=,ppid=,rss=,etime=,comm=", "-p", list).Output()
 	for _, line := range lines(raw) {
 		info, ok := parsePSLine(line)
 		if ok {
@@ -43,7 +43,7 @@ func Lookup(pids []int) (map[int]*Info, error) {
 		return out, nil
 	}
 
-	raw, _ = exec.Command("ps", "-o", "pid=,args=", "-p", list).Output()
+	raw, _ = exec.Command("ps", "-ww", "-o", "pid=,args=", "-p", list).Output()
 	for _, line := range lines(raw) {
 		f, rest := splitFields(line, 1)
 		if len(f) < 1 {
@@ -188,4 +188,48 @@ func joinInts(xs []int) string {
 		s[i] = strconv.Itoa(x)
 	}
 	return strings.Join(s, ",")
+}
+
+// ListAll returns every process visible to ps. Exe is set to argv[0]; Cwd is
+// not filled (call Cwds for the few PIDs you need).
+func ListAll() ([]*Info, error) {
+	raw, err := exec.Command("ps", "-axww", "-o", "pid=,ppid=,rss=,etime=,args=").Output()
+	if err != nil && len(raw) == 0 {
+		return nil, err
+	}
+	var out []*Info
+	for _, line := range lines(raw) {
+		info, ok := parsePSLine(line)
+		if !ok {
+			continue
+		}
+		info.Args = info.Exe
+		if f := strings.Fields(info.Args); len(f) > 0 {
+			info.Exe = f[0]
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+// OpenFiles returns, per PID, the paths of regular files opened by the current
+// user's processes whose path satisfies keep.
+func OpenFiles(uid int, keep func(path string) bool) map[int][]string {
+	res := map[int][]string{}
+	raw, _ := exec.Command("lsof", "-nP", "-u", strconv.Itoa(uid), "-Fpn").Output()
+	pid := 0
+	for _, line := range lines(raw) {
+		if line == "" {
+			continue
+		}
+		switch line[0] {
+		case 'p':
+			pid, _ = strconv.Atoi(line[1:])
+		case 'n':
+			if p := line[1:]; keep(p) {
+				res[pid] = append(res[pid], p)
+			}
+		}
+	}
+	return res
 }
