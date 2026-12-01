@@ -1,5 +1,15 @@
 # DEVLOG.md
 
+## v0.03 — 2026-12-01 (커밋 예정)
+- Phase 3 완료: `shadow pkg` — 11개 생태계 수집기, 매니저별 요약/상세/`--flat`, `pkg rm`, `pkg clean`, `--json`.
+- `internal/du`: 병렬 용량 스캐너 (시스템 du 대비 2.4배, 하드링크 중복 제거, 마운트 경계 미횡단).
+- 프로젝트 의존성 크기 캐시(`~/Library/Caches/shadow/sizes.json`, `--refresh`): 12초 → 4.6초.
+- 실측 결과(이 머신): 115GB · 542개 항목. Docker 46GB, Xcode 38GB(실행 불가한 고아 시뮬레이터 1.6GB 포함), 프로젝트 의존성 20GB.
+- `pkg rm docker <이미지>`: 이미지를 쓰는 컨테이너를 미리 찾아 실패 전에 안내, `--with-containers`로 멈춘 컨테이너 먼저 삭제(볼륨 유지). 실행 중 컨테이너가 쓰면 거부. (사용자 피드백: oracle-free 이미지 삭제가 docker 오류로 실패)
+- `pkg rm`: 상세 목록에 ID 열 추가, `pkg rm <ID>...` 지원. 공백 있는 이름을 따옴표 없이 입력해도 합쳐서 매칭, 못 찾으면 후보 제안. 시뮬레이터 런타임 삭제(`simctl runtime delete <빌드>`) 지원 + 영향받는 시뮬레이터 수 경고. (사용자 피드백: `pkg rm xcode 시뮬레이터 iOS 18.5` 실패)
+- ⚠ `xcrun simctl list` 1회 실행으로 CoreSimulator 구성요소가 설치됨 → 조회에서 simctl 사용 금지 (ARCHITECTURE D11, CLAUDE.md).
+- 보고서: `report/2026-12-01-phase3-pkg.md`
+
 ## v0.02 — 2026-12-01 (커밋 예정)
 - Phase 2 완료: `shadow models` — 실행 중 모델(Ollama/llama.cpp/LM Studio/MLX/vLLM + 모델 파일 연 프로세스)과 디스크 모델(Ollama/HF/LM Studio/llama.cpp 캐시), sha256·inode 기반 중복 탐지.
 - `shadow models stop`: Ollama 언로드, LM Studio `lms unload`, 그 외 프로세스 종료. 이름이 여러 모델에 걸리면 진행 거부.

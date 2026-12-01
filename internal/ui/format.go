@@ -59,3 +59,15 @@ func TildePath(p string) string {
 	}
 	return p
 }
+
+// Age formats how long ago something happened: "3시간 전", "12일 전".
+func Age(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%d분 전", int(d.Minutes()))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d시간 전", int(d.Hours()))
+	default:
+		return fmt.Sprintf("%d일 전", int(d.Hours()/24))
+	}
+}

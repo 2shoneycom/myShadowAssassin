@@ -26,13 +26,16 @@
 - ⏳ 후속: Ollama metadata가 없는 모델(gpt-oss 등)은 GGUF 헤더를 직접 읽어 파라미터/양자화 표시
 - ⏳ 후속: 홈 폴더 곳곳에 흩어진 `.gguf` 탐색 (Phase 3 디스크 스캐너 재사용)
 
-## Phase 3 — 모드 1: `shadow pkg` ⏳
-1. ⏳ 병렬 디스크 용량 스캐너 (하드링크 inode 중복 제거, 결과 캐시)
-2. ⏳ 매니저별 수집기: npm/pnpm/yarn, pip/pipx/uv/conda, brew, cargo/go/gem
-3. ⏳ Xcode: DerivedData, Archives, DeviceSupport, 시뮬레이터 런타임
-4. ⏳ Docker 이미지/볼륨, Gradle/Maven/CocoaPods 캐시
-5. ⏳ 프로젝트별 `node_modules`/`.venv` 탐색
-6. ⏳ 매니저 공식 명령을 통한 삭제
+## Phase 3 — 모드 1: `shadow pkg` ✅
+1. ✅ 병렬 디스크 용량 스캐너 `internal/du` (하드링크 inode 중복 제거, 마운트 경계 미횡단, 할당 블록 기준)
+2. ✅ 매니저별 수집기: npm(nvm/fnm/volta 버전별 전역)/pnpm/yarn/bun/deno, pip(인터프리터별 site-packages)/uv/pipx/conda/pyenv, brew(formula+cask 앱), go, gem, cargo/rustup
+3. ✅ Xcode: DerivedData, Archives, DeviceSupport, 시뮬레이터 런타임·기기(런타임 없는 고아 기기 표시), 각종 캐시
+4. ✅ Docker 이미지(고유 크기)/공유 레이어/컨테이너/볼륨/빌드 캐시, Maven/Gradle/Android/CocoaPods/SwiftPM/Playwright
+5. ✅ 프로젝트별 의존성 폴더 탐색 (node_modules, venv, target, Pods, .next, .turbo, .gradle, .dart_tool) + 크기 캐시
+6. ✅ `pkg rm`(매니저 공식 명령, 재생성 가능 폴더는 휴지통) / `pkg clean`(캐시 정리)
+- ⏳ 후속: `getattrlistbulk`로 스캐너 가속 (현재 초당 약 15만 파일, 첫 실행 약 12초)
+- ⏳ 후속: 오래된 프로젝트 의존성 필터 (`--older 90d`)
+- ⏳ 후속: 흩어진 `.gguf` 탐색을 이 스캐너로 (Phase 2 후속)
 
 ## Phase 4 — TUI ⏳
 - ⏳ Bubble Tea로 3개 탭(pkg / ports / models), 정렬·필터·삭제/종료 키 바인딩

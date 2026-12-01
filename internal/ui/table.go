@@ -108,6 +108,12 @@ func Width(s string) int {
 	return w
 }
 
+// Pad truncates/pads s to exactly w display columns.
+func Pad(s string, w int) string {
+	s = Truncate(s, w)
+	return s + strings.Repeat(" ", w-Width(s))
+}
+
 // Truncate shortens s to at most max columns, ending with "…" when cut.
 func Truncate(s string, max int) string {
 	if Width(s) <= max {

@@ -19,7 +19,7 @@ import (
 	"myshadowassassin/internal/ui"
 )
 
-const version = "0.02"
+const version = "0.03"
 
 const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니다.
 
@@ -36,7 +36,16 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
   shadow models stop <이름|PID>... [-f] [-y] [--all]
                                          모델 언로드 (Ollama/LM Studio는 언로드, 그 외는 프로세스 종료)
                                          이름이 여러 모델에 맞으면 --all 없이는 진행하지 않음
-  shadow pkg                             (예정) 설치된 패키지와 용량
+  shadow pkg [대상...] [--flat] [--top N] [--json] [--root DIR] [--refresh]
+                                         설치된 패키지·런타임·캐시·프로젝트 의존성과 용량
+                                         대상: node python brew go ruby rust java cocoapods xcode docker projects
+                                               또는 npm pip uv gem cargo gradle … (없으면 매니저별 요약)
+                                         프로젝트 폴더 크기는 캐시됨 (--refresh 로 재측정)
+  shadow pkg rm <ID>... | <manager> <이름[@버전]>... [-y] [--all] [--with-containers]
+                                         공식 명령으로 삭제 (재생성 가능한 폴더는 휴지통으로)
+                                         ID는 상세 목록의 ID 열 (공백 있는 이름도 ID로 쉽게 지정)
+                                         docker 이미지를 중지된 컨테이너가 쓰면 --with-containers 로 함께 삭제(볼륨 유지)
+  shadow pkg clean [대상|all] [-y]        캐시 정리 (npm cache clean, brew cleanup, uv cache clean …)
   shadow version
 `
 
@@ -62,9 +71,16 @@ func run(args []string, out io.Writer, in io.Reader) error {
 			return cmdModelsStop(args[2:], out, in)
 		}
 		return cmdModels(args[1:], out)
-	case "pkg":
-		fmt.Fprintf(out, "'%s' 모드는 아직 구현 전입니다. (docs/DEV_PLAN.md 참고)\n", args[0])
-		return nil
+	case "pkg", "pkgs":
+		if len(args) > 1 {
+			switch args[1] {
+			case "rm", "remove":
+				return cmdPkgRm(args[2:], out, in)
+			case "clean":
+				return cmdPkgClean(args[2:], out, in)
+			}
+		}
+		return cmdPkg(args[1:], out)
 	case "version", "--version", "-v":
 		fmt.Fprintln(out, "shadow v"+version)
 		return nil

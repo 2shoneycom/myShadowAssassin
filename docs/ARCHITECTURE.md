@@ -17,6 +17,8 @@
 cmd/shadow/        CLI 진입점, 서브커맨드 분기
 internal/proc/     ps/lsof 기반 프로세스 정보(실행파일, 인자, cwd, RSS, 실행시간)
 internal/ports/    모드 2: LISTEN 소켓 수집, 분류, docker 매핑, 종료
+internal/du/       병렬 디스크 용량 스캐너 (하드링크 중복 제거, 마운트 미횡단)
+internal/pkgs/     모드 1: 생태계별 수집기(node/python/brew/langs/xcode/docker/projects), 크기 캐시, 삭제
 internal/models/   모드 3: 실행 중 모델 감지(running.go), 디스크 모델 스캔·중복(disk.go), 언로드(stop.go)
 internal/ui/       표 렌더링(동아시아 문자 폭 처리), 색상, 사람이 읽는 포맷(용량·시간)
 docs/              프로젝트 문서
@@ -91,3 +93,39 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 ### D8. 언로드 안전장치
 - 이름 일부로 지정했을 때 여러 모델이 걸리면 `-y`가 있어도 진행하지 않고 후보를 보여준다(`--all` 또는 PID 지정 필요). 다른 프로젝트가 띄운 같은 모델까지 종료하는 사고를 막기 위함 (v0.02 개발 중 실제 발생).
 - Ollama는 프로세스를 죽이지 않고 `keep_alive: 0`으로 언로드(서버 유지).
+
+### D9. 디스크 용량 측정 (`internal/du`)
+- 할당 블록(`st_blocks*512`) 기준 = 지웠을 때 실제로 확보되는 양. Docker.raw(논리 1TB, 실제 46GB) 같은 sparse 파일도 정확.
+- 심링크는 따라가지 않고, 다른 파일시스템(`st_dev` 변경)으로 넘어가지 않는다. 예: `/Library/Developer/CoreSimulator/Volumes/*`는 런타임 dmg를 마운트한 지점이라 그대로 세면 이중 계산(34G로 보임 → 실제 dmg는 6.7G).
+- 하드링크(nlink>1)는 스캐너 단위 inode 집합으로 한 번만 센다. pnpm store ↔ 프로젝트 node_modules.
+- 실측: 동시성 4~64 모두 7.6초(파일 114만 개) → 메타데이터 처리량이 병목(초당 약 15만 파일). 시스템 `du`는 같은 대상에 17.8초.
+- APFS 클론(복제 파일)은 구분할 방법이 없어 각각 센다.
+
+### D10. 측정 우선순위로 중첩 경로 처리
+항목마다 priority를 두고 낮은 것부터 하나의 스캐너로 잰다. 스캐너는 이미 잰 경로를 기억해 상위 폴더 순회 때 건너뛰고(하드링크는 inode로 추가 제거), 따라서:
+- 0: 패키지·캐시 (npm 전역 패키지, pip 패키지의 개별 경로, pnpm store…)
+- 1: 그것들을 품은 런타임 (node 버전 폴더, python 설치 폴더) → 런타임 크기 = 패키지를 뺀 본체
+- 2: 프로젝트 의존성 폴더 → pnpm store와 하드링크된 부분이 빠져 "지우면 실제로 확보되는 양"
+- 합계가 디스크 실사용량과 일치하도록 하는 장치. (v0.03 개발 중 런타임이 패키지를 이중 계산하던 버그를 이 방식으로 수정)
+
+### D11. 조회는 부작용 없는 방법만
+- `xcrun simctl list`를 실행했더니 CoreSimulator 구성요소 설치("Install Started … Install Succeeded")와 서비스 교체가 일어났다(2026-12-01, 이 머신). → 목록 조회에 simctl 금지. `images.plist`(plutil -p), `device.plist`(plutil -extract), `/System/Library/AssetsV2/*SimulatorRuntime`을 직접 읽는다. simctl은 사용자가 확인한 삭제 명령에만 쓴다.
+- Homebrew는 `brew` 호출 없이 Cellar/Caskroom과 `INSTALL_RECEIPT.json`을 읽는다(빠르고 자동 업데이트 없음). cask 앱 크기는 receipt의 `uninstall_artifacts.app`으로 `/Applications/*.app`을 찾아 포함.
+- Docker는 `docker system df -v --format json`(0.5초) — 데몬이 꺼져 있으면 시작시키지 않고 VM 디스크 파일 크기만 보여준다. 이미지는 고유 크기(UniqueSize)로 세고, 공유 레이어는 `총합 − Σ고유`로 별도 항목.
+
+### D12. 프로젝트 의존성 크기 캐시
+- 홈 전체의 node_modules 등은 파일 수가 많아(114만 개) 매번 재는 데 7.5초. 디렉터리 순회 자체는 0.5초.
+- `~/Library/Caches/shadow/sizes.json`에 경로별 (dir mtime, 크기, 측정 시각) 저장. dir mtime이 같고 7일 이내면 재사용. `--refresh`로 무시. 없어진 경로는 저장 시 정리.
+- 결과: 첫 실행 약 12초 → 이후 약 4.6초.
+
+### D13. 삭제 정책
+- 패키지는 각 매니저의 공식 명령(`brew uninstall`, `<해당 node>/bin/npm uninstall -g`, `<해당 python> -m pip uninstall`, `uv tool uninstall`, `gem uninstall`, `docker image rm` …).
+- 재생성 가능한 폴더(프로젝트 의존성, DerivedData, DeviceSupport, 일부 캐시)는 `~/.Trash`로 이동(rename) — 다른 볼륨이면 실패하고 아무것도 지우지 않는다.
+- 자동 삭제하지 않는 것(Manual): 현재 사용 중인 node 버전, 실행 중 컨테이너, 사용 중 볼륨, Xcode.app, root 소유 경로, node/pip 기본 포함 패키지 → 이유만 보여주고 건너뜀.
+- 시뮬레이터 런타임: `xcrun simctl runtime delete <빌드번호>` (dmg형·MobileAsset형 모두 빌드번호를 식별자로 받음 — `--dry-run`으로 확인). 확인 화면에 그 런타임을 쓰는 시뮬레이터 대수("N대는 실행 불가가 됨")를 표시.
+- 대상 지정: 상세 목록의 **ID**(manager·kind·name·version·path의 sha1 앞 6자리, 실행 간 동일) 또는 `<manager> <이름[@버전]>`. 따옴표 없이 띄어 쓴 이름은 인자를 합쳐 한 이름으로 재시도하고, 못 찾으면 단어 포함 검색으로 후보(ID 포함)를 보여준다.
+- 이름이 여러 항목에 걸리면 `--all` 없이는 진행하지 않음(D8과 동일 원칙).
+- 선행 삭제가 필요한 경우(Action.Pre): docker는 멈춘 컨테이너라도 그 이미지로 만든 컨테이너가 있으면 이미지 삭제를 거부한다. 수집 단계에서 `system df -v`의 컨테이너 `Image` 필드(`repo:tag` / `repo`=latest / 이미지 ID)로 의존 컨테이너를 미리 찾는다.
+  - 실행 중 컨테이너가 쓰면 Manual(건너뜀).
+  - 멈춘 컨테이너만 쓰면 기본은 건너뛰고 이유 + `--with-containers` 안내. 붙이면 `docker rm <컨테이너>` → `docker image rm`. 마운트된 볼륨 이름을 보여주고 볼륨은 지우지 않는다.
+  - `docker image rm -f`는 쓰지 않는다 — 태그만 떼고 컨테이너가 깨진 채 남는다.
