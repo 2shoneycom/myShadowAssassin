@@ -28,7 +28,11 @@ func Stop(l Listener, force bool, grace time.Duration) error {
 	if l.Container != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		out, err := exec.CommandContext(ctx, "docker", "stop", l.Container.Name).CombinedOutput()
+		docker := dockerExe()
+		if docker == "" {
+			return fmt.Errorf("docker stop %s: docker CLI를 찾을 수 없습니다", l.Container.Name)
+		}
+		out, err := exec.CommandContext(ctx, docker, "stop", l.Container.Name).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("docker stop %s: %v: %s", l.Container.Name, err, out)
 		}

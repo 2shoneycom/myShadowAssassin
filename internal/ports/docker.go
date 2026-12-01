@@ -33,12 +33,13 @@ type dockerPS struct {
 // DockerPorts maps published host TCP ports to their containers.
 // Returns an empty map if docker is not installed or the daemon is not running.
 func DockerPorts() map[int]*Container {
-	if _, err := exec.LookPath("docker"); err != nil {
+	docker := dockerExe()
+	if docker == "" {
 		return map[int]*Container{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	raw, err := exec.CommandContext(ctx, "docker", "ps", "--format", "{{json .}}").Output()
+	raw, err := exec.CommandContext(ctx, docker, "ps", "--format", "{{json .}}").Output()
 	if err != nil {
 		return map[int]*Container{}
 	}

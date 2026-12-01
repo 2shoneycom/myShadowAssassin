@@ -198,3 +198,6 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - **명령 요약**: Windows 명령줄은 한 문자열이라 따옴표 규칙(CommandLineToArgvW와 같은 백슬래시·따옴표 처리)으로 나눈다. venv의 `Scripts\`도 `bin/`처럼 실행 파일 이름만.
 - **종료**: `TerminateProcess`(작업 관리자의 "작업 끝내기"와 같음). Windows에는 SIGTERM이 없어 일반 프로세스에 정상 종료를 요청할 수단이 없다 — 콘솔 Ctrl+C 주입은 같은 콘솔의 다른 프로세스까지 받는 문제가 있어 채택하지 않음(사용자 결정). 따라서 Windows에서 `-f`는 차이가 없다. 살아 있는지는 핸들의 `WaitForSingleObject(0)`.
 - 실측(이 PC): LISTEN 41개(v4 26 + v6 15) → 기본 화면은 개발 서버 2개(python :8880 TTS 서버, :8890 스케줄러)만, 나머지 25개는 system/app/other로 숨김.
+- **Docker Desktop(WSL2)** 실측(2026-12-02, Docker 29.10.1): `-p 18080:80`이면 `com.docker.backend.exe`가 `0.0.0.0`·`[::]`를, **`wslrelay.exe`가 `127.0.0.1`·`[::1]`을 따로** 점유한다. `-p 127.0.0.1:18081:80`이면 backend만 점유한다. backend는 기존 `dockerBackends`로 컨테이너에 치환된다(이름·이미지·BIND all/local 정상). wslrelay 행은 app으로 `--all`에서만 보인다(같은 포트의 WSL localhost 중계).
+- **프로그램 이름 없는 명령줄**: Windows는 명령줄이 프로그램으로 시작하지 않아도 된다(wslrelay: `" --mode 1 --vm-id …"`). Windows에서만 첫 토큰이 `-`로 시작하면 실행 파일 이름을 앞에 붙인다(macOS 로그인 셸의 argv[0] `-zsh`와 구분하려고 OS별 상수 `argv0Optional`).
+- **docker CLI 위치**: Docker Desktop은 설치 후 새로 연 터미널에만 PATH가 잡힌다(VS Code 통합 터미널은 VS Code 재시작 전까지 예전 PATH). Windows에서는 PATH에 없으면 `%ProgramFiles%\Docker\Docker\resources\bin\docker.exe`를 쓴다(`dockerExe()`, 조회 `docker ps`·종료 `docker stop` 공통). 없으면 컨테이너 행이 사라지고 backend 포트가 app으로 숨겨지는 것을 실측으로 확인.

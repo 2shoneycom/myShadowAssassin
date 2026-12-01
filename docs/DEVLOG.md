@@ -1,5 +1,12 @@
 # DEVLOG.md
 
+## v0.10 — 2026-12-02 (커밋 예정)
+- 7-2 후속: **Docker Desktop(WSL2) 포트 실측** — 이 PC에 WSL 3.0.5(가상 머신 플랫폼 활성화, 재부팅)와 Docker Desktop 29.10.1 설치(사용자 결정). nginx 테스트 컨테이너 2개(전체/loopback 바인드)로 컨테이너 이름·이미지·BIND 표시, `ports kill <포트>` → `docker stop` 확인 후 컨테이너·이미지 삭제.
+- 발견: 호스트 포트는 `com.docker.backend.exe`가 점유하고, `wslrelay.exe`가 loopback을 따로 중계한다(D17-1).
+- 수정: 명령줄에 프로그램 이름이 없는 프로세스(wslrelay `--mode 1 …`)의 요약에 실행 파일 이름 보충(Windows만).
+- 수정: PATH에 docker가 없을 때(설치 전부터 열린 터미널) 컨테이너가 사라지고 종료도 실패하던 문제 → Docker Desktop 기본 위치 사용(`dockerExe()`).
+- 보고서: `report/2026-12-02-windows-docker.md`
+
 ## v0.09 — 2026-12-01 (커밋 예정)
 - Phase 7-2 완료: **Windows에서 포트 모드 동작** (`shadow ports`, `ports kill`, TUI 3번 탭).
 - 소켓 `GetExtendedTcpTable`, 프로세스 정보 Toolhelp32 + PEB(명령줄·작업 디렉터리) + 작업 집합 메모리 + 시작 시각.

@@ -82,7 +82,8 @@
 - ✅ 분류 규칙 Windows판: `C:\Windows`·보호 프로세스 → system, `Program Files`·`ProgramData`·`AppData` → app, `%USERPROFILE%`(AppData 제외) → dev. 이름·경로 대소문자 무시 (D3, D17)
 - ✅ 명령 요약: Windows 명령줄 따옴표 규칙 파서, venv `Scripts\`, `.exe` 제거
 - ✅ 종료: `TerminateProcess` 즉시 종료 (사용자 결정 — Windows에는 SIGTERM이 없음)
-- ⏳ 후속: Docker Desktop(WSL2) 포트 매핑 실측 — 이 PC에 Docker가 없어 미검증
+- ✅ Docker Desktop(WSL2) 포트 매핑 실측 (2026-12-02): WSL 3.0.5 + Docker Desktop 29.10.1 설치(사용자 결정), nginx 테스트 컨테이너 2개로 표시·BIND·`docker stop` 확인 후 삭제. 호스트 포트 점유자는 `com.docker.backend.exe`(+ `wslrelay.exe`가 loopback 중계). D17-1
+- ✅ 수정: 명령줄에 프로그램 이름이 없는 프로세스(wslrelay) 요약, PATH에 docker가 없을 때 Docker Desktop 기본 위치 사용(조회·종료 모두)
 - ⏳ 후속: WSL 안에서 띄운 개발 서버(`wslrelay.exe`가 포트를 대신 점유) 표시 방법
 
 ### 7-3 — 모드 2 프로세스 ⏳
@@ -99,6 +100,7 @@
 - ⏳ 언어별 매니저의 Windows 경로(npm/pnpm/yarn, pip/uv/pipx/conda, go, cargo, gem…)
 - ⏳ winget, scoop, chocolatey, Visual Studio/NuGet (사용자 결정 범위)
 - ⏳ 삭제: 휴지통 이동(Windows 휴지통 API), 매니저 공식 명령, 크기 캐시 위치(`%LOCALAPPDATA%`)
+- ⏳ `internal/pkgs/docker.go`도 `docker`를 이름으로만 호출 → ports의 `dockerExe()`(Docker Desktop 기본 위치 대체)를 공유하도록
 
 ### 7-6 — 배포 ⏳
 - ⏳ 방식 결정(Scoop 버킷 / winget / zip) — 사용자 결정 대기

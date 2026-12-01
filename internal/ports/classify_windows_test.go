@@ -48,6 +48,8 @@ func TestSummarizeWindows(t *testing.T) {
 		{`C:\p\.venv\Scripts\python.exe`, `C:\p\.venv\Scripts\python.exe C:\p\.venv\Scripts\uvicorn.exe app:app`, `C:\p`, "python uvicorn app:app"},
 		{`C:\Program Files\nodejs\node.exe`, `"C:\Program Files\nodejs\node.exe" C:\p\web\node_modules\vite\bin\vite.js`, `C:\p\web`, "node vite.js"},
 		{`C:\Windows\System32\svchost.exe`, ``, ``, "svchost"},
+		// Seen live: WSL's localhost relay has no program name in its command line.
+		{`C:\Program Files\WSL\wslrelay.exe`, ` --mode 1 --vm-id {d67695cf} --handle 2508`, ``, "wslrelay --mode 1 --vm-id {d67695cf} --handle 2508"},
 	}
 	for _, c := range cases {
 		if got := Summarize(c.exe, c.args, c.cwd); got != c.want {

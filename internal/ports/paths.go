@@ -61,6 +61,11 @@ func splitCommand(exe, args string) (string, []string) {
 	if len(toks) == 0 {
 		return exe, nil
 	}
+	// A Windows command line need not start with the program
+	// (wslrelay.exe: " --mode 1 --vm-id …"): an option first means it is missing.
+	if argv0Optional && exe != "" && strings.HasPrefix(toks[0], "-") {
+		return exe, toks
+	}
 	return toks[0], toks[1:]
 }
 
