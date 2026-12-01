@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push:*)",
+      "Bash(git commit:*)",
+      "Bash(git add:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git branch -D:*)",
+      "Bash(supabase link:*)",
+      "Bash(supabase db push:*)",
+      "Bash(gcloud:*)",
+      "Read(./.env.production*)",
+      "Read(./deploy/server.env)",
+      "Read(**/*.pem)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '{\"systemMessage\":\"\\\\u001b[33m지시된 작업을 모두 완료하였습니다.\\\\u001b[0m\"}'"
+          }
+        ]
+      }
+    ]
+  }
+}
