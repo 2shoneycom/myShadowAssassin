@@ -86,10 +86,14 @@
 - ✅ 수정: 명령줄에 프로그램 이름이 없는 프로세스(wslrelay) 요약, PATH에 docker가 없을 때 Docker Desktop 기본 위치 사용(조회·종료 모두)
 - ⏳ 후속: WSL 안에서 띄운 개발 서버(`wslrelay.exe`가 포트를 대신 점유) 표시 방법
 
-### 7-3 — 모드 2 프로세스 ⏳
-- ⏳ 내 프로세스 전체(`proc.ListUser`, 지금은 미이식 오류) — 세션/사용자 SID 기준, CPU. `ListAll`도 (모델 모드와 공용)
-- ⏳ 제외 규칙 Windows판(셸: cmd/powershell/pwsh/conhost, 시스템 유틸리티 등), 시작한 곳(Windows Terminal·VS Code…)
-- ⏳ 상태: Ctrl+Z 정지 개념 없음 → 상태 표시 범위 재정의
+### 7-3 — 모드 2 프로세스 ✅
+- ✅ 내 프로세스 전체(`proc.ListUser`): 토큰 사용자 SID 일치, CPU는 500ms 샘플(1코어 기준 %), 부모 종료 여부(`ParentGone`, PID 재사용 포함)
+- ✅ 상태 3가지(사용자 결정): 실행(터미널) = 조상에 셸 / 터미널 없음 / 고아 = 실행한 부모가 종료됨. 백그라운드·정지됨은 Windows에 없음
+- ✅ 셸·래퍼 Windows판(cmd·powershell·pwsh, `cmd /d /s /c`), 콘솔 호스트(conhost·OpenConsole) 제외, 앱에 번들된 런타임 제외(`ports.BundledRuntime`)
+- ✅ 시작한 곳: VS Code·Cursor·Windows Terminal·Claude Code·JetBrains·Visual Studio·탐색기, 시작 메뉴에서 연 셸은 셸 이름(PowerShell)
+- ✅ 분류 보강(포트에도 적용): AppData 안 패키지 매니저 CLI 폴더(WinGet·Python·npm·pnpm·nvm)는 앱이 아님 → 홈 규칙(작업 폴더)으로 판정
+- ✅ 확인 창의 종료 방식 문구를 OS별로(`proc.StopDesc`: Windows "즉시 종료")
+- ⏳ 후속: `proc.ListAll` Windows판은 7-4(모델)에서
 
 ### 7-4 — 모드 4 모델 ⏳
 - ⏳ 저장 경로 보정(`%LOCALAPPDATA%\llama.cpp` 등), Ollama/LM Studio API·명령줄 감지

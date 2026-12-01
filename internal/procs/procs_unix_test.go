@@ -1,7 +1,8 @@
+//go:build !windows
+
 package procs
 
 import (
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -54,9 +55,6 @@ func table() []*proc.Info {
 }
 
 func TestBuildJobs(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("macOS process table: ported to Windows in DEV_PLAN Phase 7-3")
-	}
 	jobs := build(table(), home, 4242, map[int][]int{502: {5173}, 700: {9000}}, Options{})
 	byPID := map[int]Job{}
 	for _, j := range jobs {
@@ -103,9 +101,6 @@ func TestBuildJobs(t *testing.T) {
 }
 
 func TestAllIncludesTools(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("macOS process table: ported to Windows in DEV_PLAN Phase 7-3")
-	}
 	jobs := build(table(), home, 4242, nil, Options{All: true})
 	found := false
 	for _, j := range jobs {

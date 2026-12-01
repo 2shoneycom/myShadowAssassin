@@ -49,7 +49,7 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
 
   2) 프로세스
   shadow procs [--tree] [--all] [--json] 개발 중에 내가 실행한 프로세스 (python main.py, npm run dev, gcc …)
-                                         상태(실행·백그라운드·정지됨·고아), 시작한 곳(VS Code·Terminal…), 프로젝트
+                                         상태(실행·백그라운드·정지됨·고아 / Windows: 실행·터미널 없음·고아), 시작한 곳, 프로젝트
   shadow procs kill <PID>... [-f] [-y]   작업 종료 (작업 PID면 하위 프로세스까지, 하위 PID면 그것만)
 
   3) 포트

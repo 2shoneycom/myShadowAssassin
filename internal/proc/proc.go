@@ -24,6 +24,9 @@ type Info struct {
 	CPU  float64 `json:"cpu_percent,omitempty"` // ps %cpu (decaying average)
 	Stat string  `json:"stat,omitempty"`        // ps state flags: R S T Z, + = foreground
 	TTY  string  `json:"tty,omitempty"`         // "??" when there is no controlling terminal
+	// ParentGone: the parent process has exited (Windows, filled by ListUser).
+	// macOS needs no flag: an orphan is re-parented to launchd (PPID 1).
+	ParentGone bool `json:"parent_gone,omitempty"`
 }
 
 func parseLsofCwd(raw []byte) map[int]string {

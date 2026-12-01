@@ -53,3 +53,6 @@ func Alive(pid int) bool {
 	ev, err := windows.WaitForSingleObject(h, 0)
 	return err == nil && ev == uint32(windows.WAIT_TIMEOUT)
 }
+
+// StopDesc describes how a stop is done, for confirmation prompts.
+func StopDesc(force bool) string { return "즉시 종료" }

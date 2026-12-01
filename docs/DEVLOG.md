@@ -1,5 +1,16 @@
 # DEVLOG.md
 
+## v0.11 — 2026-12-02 (커밋 예정)
+- Phase 7-3 완료: **Windows에서 프로세스 모드 동작** (`shadow procs [--tree] [--all]`, `procs kill`, TUI 2번 탭).
+- `proc.ListUser` Windows판: 토큰 SID로 내 프로세스, CPU 500ms 샘플, 부모 종료(PID 재사용 포함) 감지.
+- 상태 3가지(사용자 결정): 실행(터미널) / 터미널 없음 / 고아. 시작한 곳: VS Code·Windows Terminal·Claude Code·탐색기·셸 이름 등.
+- 셸·래퍼·콘솔 호스트 Windows판, 앱 번들 런타임 판정을 `ports.BundledRuntime`으로 이동(OS별).
+- 분류 보강: AppData의 패키지 매니저 CLI 폴더(WinGet·Python·npm…)는 앱이 아님 — 처음 dev로 했다가 winget syncthing이 잡혀 Homebrew식(홈 규칙)으로 수정.
+- 확인 창 종료 방식 문구 OS별(`proc.StopDesc`), 도움말에 Windows 상태 표기.
+- 테스트: macOS procs 테스트를 `procs_unix_test.go`로, Windows 프로세스 표 테스트 추가(실제 트리 기반 9가지 경우), `TestListUserSelf` Windows 활성화.
+- 실측: TTS 서버가 고아(실행한 스크립트 종료), 스케줄러가 `uv run … (+3)` 한 작업으로. E2E로 작업(자식 포함)·고아 종료 확인.
+- 보고서: `report/2026-12-02-windows-7-3-procs.md`
+
 ## v0.10 — 2026-12-02 (커밋 예정)
 - 7-2 후속: **Docker Desktop(WSL2) 포트 실측** — 이 PC에 WSL 3.0.5(가상 머신 플랫폼 활성화, 재부팅)와 Docker Desktop 29.10.1 설치(사용자 결정). nginx 테스트 컨테이너 2개(전체/loopback 바인드)로 컨테이너 이름·이미지·BIND 표시, `ports kill <포트>` → `docker stop` 확인 후 컨테이너·이미지 삭제.
 - 발견: 호스트 포트는 `com.docker.backend.exe`가 점유하고, `wslrelay.exe`가 loopback을 따로 중계한다(D17-1).

@@ -14,6 +14,7 @@ import (
 	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
 	"github.com/2shoneycom/myShadowAssassin/internal/platform"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/proc"
 	"github.com/2shoneycom/myShadowAssassin/internal/procs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
@@ -377,10 +378,8 @@ func killAction(l ports.Listener, force bool) *pending {
 	target := fmt.Sprintf("pid %d", l.PID)
 	if l.Container != nil {
 		target = "컨테이너 " + l.Container.Name + " (docker stop)"
-	} else if force {
-		target += " (SIGTERM, 안 되면 SIGKILL)"
 	} else {
-		target += " (SIGTERM)"
+		target += " (" + proc.StopDesc(force) + ")"
 	}
 	lines := []string{fmt.Sprintf(":%d  %s", l.Port, l.Command), "→ " + target}
 	if l.Project != "" {
@@ -398,10 +397,7 @@ func killAction(l ports.Listener, force bool) *pending {
 }
 
 func killJobAction(j procs.Job, force bool) *pending {
-	how := "SIGTERM"
-	if force {
-		how = "SIGTERM, 안 되면 SIGKILL"
-	}
+	how := proc.StopDesc(force)
 	lines := []string{fmt.Sprintf("pid %d  %s", j.PID, j.Command),
 		fmt.Sprintf("상태: %s · 시작: %s", procs.StateLabel(j.State), j.From)}
 	if j.Project != "" {

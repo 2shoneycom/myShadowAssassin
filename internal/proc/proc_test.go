@@ -58,16 +58,14 @@ func TestParseUserPSLine(t *testing.T) {
 }
 
 func TestListUserSelf(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ps/lsof: ported to Windows in DEV_PLAN Phase 7-3")
-	}
 	list, err := ListUser(os.Getuid())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range list {
 		if p.PID == os.Getpid() {
-			if p.Args == "" || p.Cwd == "" || p.Stat == "" {
+			// Windows has no ps state flags; the parent (go test) is alive.
+			if p.Args == "" || p.Cwd == "" || p.RSS == 0 || (runtime.GOOS != "windows" && p.Stat == "") || p.ParentGone {
 				t.Errorf("self incomplete: %+v", p)
 			}
 			return

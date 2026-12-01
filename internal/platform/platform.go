@@ -20,7 +20,7 @@ const (
 var names = map[Mode]string{Pkg: "패키지", Procs: "프로세스", Ports: "포트", Models: "모델"}
 
 // windows lists the modes already ported to Windows.
-var windows = map[Mode]bool{Ports: true}
+var windows = map[Mode]bool{Ports: true, Procs: true}
 
 // Supported reports whether mode works on the running OS.
 func Supported(m Mode) bool { return supportedOn(runtime.GOOS, m) }

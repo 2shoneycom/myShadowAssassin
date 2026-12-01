@@ -201,3 +201,15 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - **Docker Desktop(WSL2)** 실측(2026-12-02, Docker 29.10.1): `-p 18080:80`이면 `com.docker.backend.exe`가 `0.0.0.0`·`[::]`를, **`wslrelay.exe`가 `127.0.0.1`·`[::1]`을 따로** 점유한다. `-p 127.0.0.1:18081:80`이면 backend만 점유한다. backend는 기존 `dockerBackends`로 컨테이너에 치환된다(이름·이미지·BIND all/local 정상). wslrelay 행은 app으로 `--all`에서만 보인다(같은 포트의 WSL localhost 중계).
 - **프로그램 이름 없는 명령줄**: Windows는 명령줄이 프로그램으로 시작하지 않아도 된다(wslrelay: `" --mode 1 --vm-id …"`). Windows에서만 첫 토큰이 `-`로 시작하면 실행 파일 이름을 앞에 붙인다(macOS 로그인 셸의 argv[0] `-zsh`와 구분하려고 OS별 상수 `argv0Optional`).
 - **docker CLI 위치**: Docker Desktop은 설치 후 새로 연 터미널에만 PATH가 잡힌다(VS Code 통합 터미널은 VS Code 재시작 전까지 예전 PATH). Windows에서는 PATH에 없으면 `%ProgramFiles%\Docker\Docker\resources\bin\docker.exe`를 쓴다(`dockerExe()`, 조회 `docker ps`·종료 `docker stop` 공통). 없으면 컨테이너 행이 사라지고 backend 포트가 app으로 숨겨지는 것을 실측으로 확인.
+
+#### D17-2. 프로세스 모드 (7-3)
+- **내 프로세스**(`proc.ListUser`): 스냅샷의 모든 프로세스를 열어 토큰 사용자 SID가 내 것과 같은 것만. 열 수 없는 것(다른 사용자·보호)은 제외. 메모리 읽기가 거부되면 제한 권한만으로 경로·메모리·시각은 채운다.
+- **CPU**: 두 번 읽은 CPU 시간(커널+사용자) 차이 ÷ 경과 시간 × 100(1코어 기준, ps %cpu와 같은 단위). Windows의 프로세스 CPU 시간은 약 15.6ms 단위로 갱신돼 200ms 샘플은 7.8% 단위로 끊겼다(실측) → **500ms**(3.1% 단위). `shadow procs` 전체 약 0.7초.
+- **부모 종료(`ParentGone`)**: Windows는 고아를 다시 입양하지 않아 PPID가 죽은 부모 번호로 남고, 그 번호는 재사용될 수 있다. 스냅샷에 PPID가 없거나 그 프로세스가 자식보다 나중에 시작됐으면 종료로 판정. 부모를 열 수 없으면(다른 사용자 — 예: 작업 스케줄러가 띄운 셸) 살아 있는 것으로 본다. procs의 부모 따라가기(`parentOf`)도 "부모가 자식보다 늦게 시작" 이면 끊는다.
+- **상태**(사용자 결정, `os_windows.go`): 고아(부모 종료) → 실행(터미널)(조상 12단계 안에 셸) → 터미널 없음. Windows에는 작업 제어(&, Ctrl+Z)도 TTY도 없어 백그라운드·정지됨은 나오지 않는다. 숨김 창으로 실행된 셸(작업 스케줄러의 `powershell -WindowStyle Hidden`)도 셸이라 "실행(터미널)"로 표시된다.
+- **시작한 곳**: 조상 중 처음 알아보는 앱(VS Code, Cursor, Windows Terminal, Claude Code, JetBrains, Visual Studio, 탐색기). 시작 메뉴에서 연 PowerShell 창처럼 셸 바로 위가 탐색기면 셸 이름, 체인이 끊기면(부모가 다른 사용자) 마지막으로 본 셸 이름, 고아면 `-`.
+- **제외**: 셸(cmd·powershell·pwsh·bash…), 콘솔 호스트(conhost·OpenConsole), 래퍼 판정에 `cmd /c`·`-Command` 추가(npm은 Windows에서 `cmd /d /s /c "vite"`로 스크립트 실행). 이름은 소문자·`.exe` 제거로 비교.
+- **앱에 번들된 런타임**(`ports.BundledRuntime`, macOS의 `.app/Contents/` 규칙 이전): Program Files·AppData의 앱 폴더 안 런타임은 제외하되, 런타임 설치 위치(`Program Files\nodejs`·`dotnet`·`Go`·`Java`·`Python*`, chocolatey)와 패키지 매니저 CLI 폴더는 예외.
+- **AppData의 개발 CLI 폴더**(포트 분류에도 적용): `AppData\Local\Microsoft\WinGet`(winget 포터블: uv 등), `AppData\Local\Programs\Python`, `AppData\Roaming\Python`·`npm`·`nvm`, `AppData\Local\pnpm`은 앱이 아니다. 처음엔 dev로 바로 분류했으나 winget으로 설치한 syncthing 데몬까지 잡혀서, Homebrew와 같은 취급(앱 아님 → 작업 폴더가 홈 아래면 dev, 아니면 other)으로 바꿨다.
+- **Windows venv**: `.venv\Scripts\python.exe`는 실행기라 실제 인터프리터(`AppData\Local\Programs\Python\…\python.exe`)를 자식으로 띄운다 → python이 두 겹, 포트는 자식이 연다. 작업 묶기로 한 작업이 된다.
+- 실측(이 PC): 기본 화면 작업 2개 — `고아 · AI_Streamer/services/tts · python server.py`(실행한 스크립트가 종료됨), `실행(터미널) · PowerShell · uv run --no-sync hezzi-scheduler (+3)`. `--all`에 syncthing·Riot(other).

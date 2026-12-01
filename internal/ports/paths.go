@@ -41,7 +41,9 @@ func underHome(p, home string) bool {
 		pathKey(p) != pathKey(filepath.Join(home, homePrivateDir))
 }
 
-// exeName is the file name without directory or ".exe": "C:\…\python.exe" → "python".
+// ExeName is the file name without directory or ".exe": "C:\…\python.exe" → "python".
+func ExeName(p string) string { return exeName(p) }
+
 func exeName(p string) string {
 	b := filepath.Base(p)
 	if len(b) > 4 && strings.EqualFold(b[len(b)-4:], ".exe") {

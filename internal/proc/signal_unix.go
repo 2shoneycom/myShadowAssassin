@@ -39,3 +39,11 @@ func IsZombie(pid int) bool {
 	out, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
 	return err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "Z")
 }
+
+// StopDesc describes how a stop is done, for confirmation prompts.
+func StopDesc(force bool) string {
+	if force {
+		return "SIGTERM, 안 되면 SIGKILL"
+	}
+	return "SIGTERM"
+}

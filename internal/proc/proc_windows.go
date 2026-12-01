@@ -56,13 +56,117 @@ func Cwds(pids []int) map[int]string {
 	return res
 }
 
-// Not yet ported (DEV_PLAN 7-3 processes, 7-4 models); those modes are gated
-// by internal/platform, so these are never reached from the CLI or TUI.
+// Not yet ported (DEV_PLAN 7-4 models); that mode is gated by
+// internal/platform, so these are never reached from the CLI or TUI.
 var errNotPorted = errors.New("Windows에서 아직 지원하지 않습니다")
 
 func ListAll() ([]*Info, error)                                       { return nil, errNotPorted }
-func ListUser(uid int) ([]*Info, error)                               { return nil, errNotPorted }
 func OpenFiles(uid int, keep func(path string) bool) map[int][]string { return map[int][]string{} }
+
+// cpuSample is how long ListUser watches CPU time to compute usage.
+const cpuSample = 500 * time.Millisecond
+
+// ListUser returns every process of the current user (uid is ignored on
+// Windows: a process is ours when its token user is ours). CPU is the usage
+// over a short sample, in percent of one core like ps %cpu. Stat and TTY stay
+// empty: Windows has neither job-control states nor terminals.
+func ListUser(uid int) ([]*Info, error) {
+	me, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	type cand struct {
+		info *Info
+		h    windows.Handle
+		cpu0 time.Duration
+	}
+	var cands []cand
+	exists := map[int]bool{} // every PID in the snapshot, any user
+	err = eachProcess(func(e *windows.ProcessEntry32) {
+		exists[int(e.ProcessID)] = true
+		h, ok := openProcess(e.ProcessID)
+		if !ok {
+			return // another user's, or protected
+		}
+		if !ownedBy(h, me.User.Sid) {
+			windows.CloseHandle(h)
+			return
+		}
+		info := &Info{PID: int(e.ProcessID), PPID: int(e.ParentProcessID), Exe: windows.UTF16ToString(e.ExeFile[:])}
+		cands = append(cands, cand{info, h, cpuTime(h)})
+	})
+	t0 := time.Now()
+	time.Sleep(cpuSample)
+	wall := time.Since(t0)
+	out := make([]*Info, 0, len(cands))
+	for _, c := range cands {
+		fillFrom(c.h, c.info)
+		c.info.CPU = float64(cpuTime(c.h)-c.cpu0) / float64(wall) * 100
+		c.info.ParentGone = parentGone(c.info, startTime(c.h), exists)
+		windows.CloseHandle(c.h)
+		out = append(out, c.info)
+	}
+	return out, err
+}
+
+// parentGone: Windows never re-parents, so an orphan keeps the PID of its
+// exited parent — which may since have been reused by a newer process.
+// A parent we cannot open (another user's, protected) is assumed alive.
+func parentGone(p *Info, started time.Time, exists map[int]bool) bool {
+	if p.PPID == 0 {
+		return false // System Idle / System
+	}
+	if !exists[p.PPID] {
+		return true
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(p.PPID))
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	ps := startTime(h)
+	return !ps.IsZero() && !started.IsZero() && ps.After(started) // PID reused by a younger process
+}
+
+// startTime is when the process was created (zero if unknown).
+func startTime(h windows.Handle) time.Time {
+	var created, exited, kernel, user windows.Filetime
+	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return time.Time{}
+	}
+	return time.Unix(0, created.Nanoseconds())
+}
+
+// openProcess opens pid for reading its details, falling back to the limited
+// right alone (enough for path, memory and times) when memory reads are denied.
+func openProcess(pid uint32) (windows.Handle, bool) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_VM_READ, false, pid)
+	if err == nil {
+		return h, true
+	}
+	h, err = windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	return h, err == nil
+}
+
+func ownedBy(h windows.Handle, sid *windows.SID) bool {
+	var tok windows.Token
+	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok) != nil {
+		return false
+	}
+	defer tok.Close()
+	u, err := tok.GetTokenUser()
+	return err == nil && windows.EqualSid(u.User.Sid, sid)
+}
+
+// cpuTime is the kernel + user time the process has used.
+func cpuTime(h windows.Handle) time.Duration {
+	var created, exited, kernel, user windows.Filetime
+	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return 0
+	}
+	ticks := func(f windows.Filetime) int64 { return int64(f.HighDateTime)<<32 | int64(f.LowDateTime) }
+	return time.Duration(ticks(kernel)+ticks(user)) * 100 // 100 ns units
+}
 
 // eachProcess calls fn for every process in a Toolhelp32 snapshot.
 func eachProcess(fn func(*windows.ProcessEntry32)) error {
@@ -85,15 +189,15 @@ func eachProcess(fn func(*windows.ProcessEntry32)) error {
 // fill adds what needs a process handle. Without PROCESS_VM_READ (another
 // user's process) the path, memory and start time still work.
 func fill(info *Info) {
-	pid := uint32(info.PID)
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_VM_READ, false, pid)
-	if err != nil {
-		if h, err = windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid); err != nil {
-			return
-		}
+	h, ok := openProcess(uint32(info.PID))
+	if !ok {
+		return
 	}
 	defer windows.CloseHandle(h)
+	fillFrom(h, info)
+}
 
+func fillFrom(h windows.Handle, info *Info) {
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	n := uint32(len(buf))
 	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) == nil {
