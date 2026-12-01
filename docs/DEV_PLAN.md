@@ -66,3 +66,38 @@
 4. ✅ `shadow procs [--tree] [--all] [--json]`, `shadow procs kill <PID>` (SIGTERM+SIGCONT, `-f`)
 5. ✅ TUI 2번 탭, 탭 순서 변경(1 패키지 · 2 프로세스 · 3 포트 · 4 모델)
 - ⏳ 후속: 정지된 작업 재개(`fg` 대신 SIGCONT로 백그라운드 재개) 지원 여부 검토
+
+## Phase 7 — Windows 지원 🔄
+브랜치 `feat/windows`. 한 단계씩 검수 후 다음 단계로. 모드를 이식하면 `internal/platform`의 Windows 지원 목록에 추가하고, 해당 단계의 Windows skip 테스트를 다시 켠다. (ARCHITECTURE D17)
+
+### 7-1 — 기반 ✅
+- ✅ Windows 빌드 통과: OS별 파일 분리(`proc/signal_*`, `du/stat_*`, `models/fileid_*`)
+- ✅ `internal/platform`: 미이식 모드는 CLI·TUI에서 "Windows에서 아직 지원하지 않습니다" 안내
+- ✅ `.gitattributes`(LF 고정), CI에 windows-latest 추가
+- ✅ 버그 수정: `ports.ResolveProject` 루트 경로 무한 루프
+
+### 7-2 — 모드 3 포트 ⏳
+- ⏳ LISTEN 소켓: `GetExtendedTcpTable`(TCP4/6, 소유 PID)
+- ⏳ 프로세스 정보(`proc.Lookup`): 실행 파일·명령줄·RSS·시작 시각·작업 디렉터리 — Toolhelp32 + `QueryFullProcessImageName` + PEB 읽기(명령줄·cwd)
+- ⏳ 분류 규칙 Windows판: `C:\Windows\`, `Program Files`, `AppData`, `%USERPROFILE%` 기준 (D3)
+- ⏳ 종료: Windows에는 SIGTERM이 없음 → 정상 종료 요청 방식 결정 후 `TerminateProcess`(`--force`)
+- ⏳ Docker Desktop(WSL2 백엔드) 포트 매핑
+
+### 7-3 — 모드 2 프로세스 ⏳
+- ⏳ 내 프로세스 전체(`proc.ListUser`) — 세션/사용자 SID 기준, CPU
+- ⏳ 제외 규칙 Windows판(셸: cmd/powershell/pwsh/conhost, 시스템 유틸리티 등), 시작한 곳(Windows Terminal·VS Code…)
+- ⏳ 상태: Ctrl+Z 정지 개념 없음 → 상태 표시 범위 재정의
+
+### 7-4 — 모드 4 모델 ⏳
+- ⏳ 저장 경로 보정(`%LOCALAPPDATA%\llama.cpp` 등), Ollama/LM Studio API·명령줄 감지
+- ⏳ (제안, 검토 필요) 엔진 무관 감지: GPU 사용 프로세스(성능 카운터 `GPU Process Memory`) + 로드된 라이브러리(torch_cuda·ggml·onnxruntime…) + 매핑된 가중치 파일(`.safetensors`/`.gguf`) → "기타 엔진" 행. 계기: 이 PC에서 Ollama·llama.cpp·LM Studio가 아닌 python 스크립트가 VRAM 4.2GB를 쓰고 있었음(nvidia-smi는 WDDM에서 프로세스별 VRAM을 N/A로 표시)
+
+### 7-5 — 모드 1 패키지 ⏳
+- ⏳ `du` 보완: 할당 크기, 하드링크(pnpm store), OneDrive 등 클라우드 자리표시자 파일
+- ⏳ 언어별 매니저의 Windows 경로(npm/pnpm/yarn, pip/uv/pipx/conda, go, cargo, gem…)
+- ⏳ winget, scoop, chocolatey, Visual Studio/NuGet (사용자 결정 범위)
+- ⏳ 삭제: 휴지통 이동(Windows 휴지통 API), 매니저 공식 명령, 크기 캐시 위치(`%LOCALAPPDATA%`)
+
+### 7-6 — 배포 ⏳
+- ⏳ 방식 결정(Scoop 버킷 / winget / zip) — 사용자 결정 대기
+- ⏳ GoReleaser windows 빌드, `shadow update`의 Windows 설치 방식 감지

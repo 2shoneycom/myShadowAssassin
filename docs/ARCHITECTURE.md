@@ -5,20 +5,22 @@
 | 항목 | 내용 |
 |---|---|
 | 언어 | Go 1.27 (Homebrew 설치) |
-| 대상 OS | macOS (darwin/arm64 우선) |
+| 대상 OS | macOS (darwin/arm64 우선). Windows는 모드별 이식 중 (D17) |
 | 배포 형태 | 단일 유니버설 바이너리 `shadow` (arm64+amd64) — Homebrew tap `2shoneycom/tap/myshadowassassin` |
 | 모듈 경로 | `github.com/2shoneycom/myShadowAssassin` |
 | 릴리스 | GoReleaser v2 (`.goreleaser.yaml`) + GitHub Actions (`.github/workflows/release.yml`, `ci.yml`) |
 | 라이선스 | MIT |
 | 외부 의존성 | TUI만: `charm.land/bubbletea/v2` v2.2.0, `charm.land/lipgloss/v2` v2.1.1. 그 외 패키지는 표준 라이브러리만 |
-| 데이터 수집 | OS 명령(`lsof`, `ps`, `docker`) 호출 후 파싱. cgo 미사용 |
+| 데이터 수집 | macOS: OS 명령(`lsof`, `ps`, `docker`) 호출 후 파싱. Windows: Win32 API(표준 `syscall`, 필요 시 `golang.org/x/sys/windows`). cgo 미사용 |
 | 빌드 | `make build` → `bin/shadow` / 테스트 `make test` / 설치 `make install` / 릴리스 리허설 `make release-check` |
+| 줄바꿈 | `.gitattributes`로 모든 텍스트 파일 LF 고정 (Windows `core.autocrlf=true`에서도 gofmt 통과) |
 
 ## 디렉터리 구조
 
 ```
 cmd/shadow/        CLI 진입점, 서브커맨드 분기
-internal/proc/     ps/lsof 기반 프로세스 정보(실행파일, 인자, cwd, RSS, 실행시간)
+internal/proc/     ps/lsof 기반 프로세스 정보(실행파일, 인자, cwd, RSS, 실행시간), 종료 신호(signal_*.go)
+internal/platform/ 모드별 OS 지원 여부 (Windows 이식 진행 상황)
 internal/ports/    모드 3: LISTEN 소켓 수집, 분류, docker 매핑, 종료
 internal/du/       병렬 디스크 용량 스캐너 (하드링크 중복 제거, 마운트 미횡단)
 internal/pkgs/     모드 1: 생태계별 수집기(node/python/brew/langs/xcode/docker/projects), 크기 캐시, 삭제
@@ -176,3 +178,14 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - 정렬: 오래된 순(오래 떠 있는 잊힌 프로세스가 주 관심사).
 - 종료: **PID로만** 지정(이름 매칭 없음, D8 원칙). 작업 루트 PID → 작업 전체, 하위 PID → 그 프로세스만. 모든 대상에 SIGTERM + **SIGCONT**(정지된 프로세스는 재개돼야 SIGTERM을 처리함) → 3초 대기 → `-f`면 남은 것 SIGKILL. 좀비는 종료로 판정.
 - 실측(이 머신): VS Code 터미널에서 5일 전 Ctrl+Z로 정지된 `uv run hezzi-chat`(AI_Streamer, 자식 python 1개)을 찾아냄.
+
+### D17. Windows 지원 구조 (Phase 7)
+- **OS별 파일 분리**: OS에 따라 달라지는 코드는 `*_unix.go`(`//go:build !windows`)와 `*_windows.go`로 나눈다. 공통 로직(분류·묶기·표시)은 그대로 두고, OS 경계는 작은 함수로 좁힌다.
+  - `proc.Terminate/Continue/Kill/Alive/IsZombie` (`internal/proc/signal_*.go`): ports·procs·models의 종료는 이 함수만 쓴다. `IsZombie`는 ports에서 proc으로 이동.
+  - `du.lstat` (`internal/du/stat_*.go`): 스캐너가 쓰는 메타데이터(디렉터리 여부, dev/ino, nlink, 할당 크기)만 담은 `stat` 구조체.
+  - `models.fileID` (`internal/models/fileid_*.go`): 파일 식별자. Windows는 `GetFileInformationByHandle`의 볼륨 일련번호 + 파일 인덱스(NTFS의 inode에 해당, 하드링크끼리 같음). 식별자를 못 얻으면 경로 해시(`pathID`)로 대체 — 0으로 두면 모든 blob이 "같은 파일"로 합쳐져 합계가 틀어진다.
+- **모드 게이트** (`internal/platform`): `platform.Check(mode)`가 미이식 모드에 안내 오류를 돌려준다. CLI는 서브커맨드 진입 시, TUI는 탭 로더에서 확인해 탭에 사유를 표시. 모드를 이식할 때마다 `platform.windows` 맵에 추가.
+- **Windows `du` 단순화(7-5에서 보완)**: 디렉터리 항목만 읽음(`os.Lstat`, 파일 열지 않음) → 크기는 논리 크기, 하드링크 미검출(pnpm store 이중 계산 가능), dev 항상 0. 정션·심링크는 `Mode().Type() != ModeDir`라 들어가지 않는다(AppData의 레거시 정션 루프 방지).
+- **경로 루프 종료**: Windows에서 `filepath.Dir("\\")`는 자기 자신을 돌려준다. 위로 올라가는 루프는 "부모 == 자신"이면 멈춘다(`ports.ResolveProject`가 무한 루프에 빠져 테스트가 10분간 멈춘 실제 사례).
+- **테스트**: macOS 동작(경로·ps/lsof·하드링크)을 전제한 테스트는 Windows에서 `t.Skip("…: ported to Windows in DEV_PLAN Phase 7-x")` — skip 메시지가 곧 이식 할 일 목록. 심링크가 필요한 테스트는 생성 실패 시 skip(개발자 모드가 꺼진 Windows는 심링크 불가, GitHub Windows 러너는 가능).
+- **CI**: `ci.yml`이 macos-latest + windows-latest 매트릭스, Windows도 bash 셸로 같은 단계(vet/test/gofmt).

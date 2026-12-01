@@ -3,6 +3,7 @@ package du
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -15,6 +16,9 @@ func write(t *testing.T, p string, n int) {
 }
 
 func TestSizeAndHardlinkDedupe(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hardlink detection: ported to Windows in DEV_PLAN Phase 7-5")
+	}
 	root := t.TempDir()
 	store := filepath.Join(root, "store")
 	proj := filepath.Join(root, "proj")

@@ -3,6 +3,7 @@ package models
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -41,6 +42,9 @@ func TestQuantsAndFormat(t *testing.T) {
 }
 
 func TestDetectProcess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS command lines and paths: ported to Windows in DEV_PLAN Phase 7-4")
+	}
 	s := Stores{Ollama: "/Users/me/.ollama/models", HF: "/Users/me/.cache/huggingface/hub"}
 	names := map[string]string{"abc123": "qwen3:1.7b"}
 	resolve := func(p string) string { return nameFromPath(p, s, names) }
@@ -146,7 +150,9 @@ func TestScanDiskDuplicates(t *testing.T) {
 	repo := filepath.Join(s.HF, "models--org--m-GGUF")
 	writeFile(t, filepath.Join(repo, "blobs", sha), big, 1)
 	os.MkdirAll(filepath.Join(repo, "snapshots", "rev"), 0o755)
-	os.Symlink(filepath.Join("..", "..", "blobs", sha), filepath.Join(repo, "snapshots", "rev", "m-Q4_K_M.gguf"))
+	if err := os.Symlink(filepath.Join("..", "..", "blobs", sha), filepath.Join(repo, "snapshots", "rev", "m-Q4_K_M.gguf")); err != nil {
+		t.Skip("symlinks not permitted here (Windows without Developer Mode):", err)
+	}
 
 	// LM Studio: a symlink to the HF blob (same inode → not a duplicate) and an
 	// unrelated model of a different size.

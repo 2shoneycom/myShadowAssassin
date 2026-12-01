@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
@@ -363,13 +362,13 @@ func Stop(j Job, force bool, grace time.Duration) error {
 		return errors.New("종료할 프로세스가 없습니다")
 	}
 	for _, pid := range pids {
-		syscall.Kill(pid, syscall.SIGTERM)
-		syscall.Kill(pid, syscall.SIGCONT)
+		proc.Terminate(pid)
+		proc.Continue(pid)
 	}
 	alive := waitGone(pids, grace)
 	if len(alive) > 0 && force {
 		for _, pid := range alive {
-			syscall.Kill(pid, syscall.SIGKILL)
+			proc.Kill(pid)
 		}
 		alive = waitGone(alive, 2*time.Second)
 	}
@@ -388,7 +387,7 @@ func waitGone(pids []int, d time.Duration) []int {
 	for {
 		var alive []int
 		for _, pid := range pids {
-			if syscall.Kill(pid, 0) == nil && !ports.IsZombie(pid) {
+			if proc.Alive(pid) {
 				alive = append(alive, pid)
 			}
 		}

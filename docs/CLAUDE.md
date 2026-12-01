@@ -56,3 +56,6 @@
 - 조회(목록·크기) 경로에서는 부작용이 있을 수 있는 명령을 호출하지 않는다 — 예: `xcrun simctl`(구성요소 설치 유발), 꺼진 데몬을 깨우는 CLI(`lms`, Docker Desktop). 파일을 직접 읽거나, 이미 실행 중일 때만 호출한다. (ARCHITECTURE D11)
 - 삭제·종료 기능을 테스트할 때는 직접 만든 임시 대상만 쓰고, 이름 매칭 대신 PID·정확한 경로로 지정한다.
 - TUI는 모델에 메시지(창 크기·로드 결과·키)를 직접 넣어 `render()`를 검사하는 방식으로 테스트한다. 확인 창 `y` 경로는 실행 명령(Cmd)이 반환되는지만 보고 실제로 실행하지 않는다.
+- OS마다 다른 코드는 `*_unix.go`(`//go:build !windows`) / `*_windows.go`로 나누고, 공통 로직에는 OS 분기를 넣지 않는다. 새 모드·기능은 `platform.Check`로 미지원 OS를 안내한다. (ARCHITECTURE D17)
+- macOS를 전제한 테스트는 Windows에서 `t.Skip("…: ported to Windows in DEV_PLAN Phase 7-x")`로 표시하고, 이식할 때 skip을 지운다.
+- Windows 장비: Go는 `C:\Program Files\Go\bin`(winget 설치), make 없음 → `go build ./cmd/shadow`, `go test ./...` 직접 실행. 크로스 확인은 `GOOS=darwin go vet ./...`.

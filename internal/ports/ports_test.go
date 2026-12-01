@@ -3,6 +3,7 @@ package ports
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -83,6 +84,9 @@ func TestSummarize(t *testing.T) {
 }
 
 func TestResolveProject(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS home paths: ported to Windows in DEV_PLAN Phase 7-2")
+	}
 	h := t.TempDir()
 	repo := filepath.Join(h, "code", "repo")
 	sub := filepath.Join(repo, "apps", "web")

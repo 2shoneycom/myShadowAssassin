@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -147,6 +148,23 @@ func TestTabOrderAndProcsTab(t *testing.T) {
 	press(m, "tab")
 	if m.tab != tabPorts {
 		t.Errorf("tab after procs = %d, want ports", m.tab)
+	}
+}
+
+// A mode not supported on this OS shows its reason in place of the empty list.
+func TestUnsupportedModeShowsReason(t *testing.T) {
+	m := newModel()
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
+	unsupported := errors.New("지원하지 않습니다")
+	m.Update(pkgsLoaded{err: unsupported})
+	m.Update(procsLoaded{err: unsupported})
+	m.Update(portsLoaded{err: unsupported})
+	m.Update(modelsLoaded{err: unsupported})
+	for _, k := range []string{"1", "2", "3", "4"} {
+		press(m, k)
+		if out := stripANSI(m.render()); !strings.Contains(out, "오류: 지원하지 않습니다") {
+			t.Errorf("tab %s should show the reason:\n%s", k, out)
+		}
 	}
 }
 

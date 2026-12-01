@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 )
 
 // Source identifies a model store on disk.
@@ -477,12 +476,16 @@ func statBlob(p, sha string) (blob, bool) {
 		return blob{}, false
 	}
 	b := blob{sha: sha, size: fi.Size()}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		b.ino = inode{uint64(st.Dev), uint64(st.Ino)}
-		// Allocated size can be smaller than logical size for sparse/compressed files.
-		if alloc := st.Blocks * 512; alloc > 0 && alloc < b.size {
-			b.size = alloc
-		}
+	id, alloc, ok := fileID(p, fi)
+	if !ok {
+		// Unknown identity: treat the path as its own file, never as a copy
+		// of another (a shared zero key would merge every blob into one).
+		id = pathID(p)
+	}
+	b.ino = id
+	// Allocated size can be smaller than logical size for sparse/compressed files.
+	if alloc > 0 && alloc < b.size {
+		b.size = alloc
 	}
 	return b, true
 }

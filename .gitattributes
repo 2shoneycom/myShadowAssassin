@@ -1,0 +1,3 @@
+# Keep LF everywhere, also in Windows checkouts (core.autocrlf=true would
+# turn files into CRLF and fail the gofmt check).
+* text=auto eol=lf

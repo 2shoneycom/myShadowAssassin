@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/2shoneycom/myShadowAssassin/internal/platform"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 	"github.com/2shoneycom/myShadowAssassin/internal/proc"
 	"github.com/2shoneycom/myShadowAssassin/internal/tui"
@@ -85,6 +86,11 @@ func run(args []string, out io.Writer, in io.Reader) error {
 		}
 		return cmdPorts(nil, out) // piped: keep a plain-text default
 	}
+	if m, ok := modeOf(args[0]); ok {
+		if err := platform.Check(m); err != nil {
+			return err
+		}
+	}
 	switch args[0] {
 	case "tui", "ui":
 		start := ""
@@ -131,6 +137,21 @@ func run(args []string, out io.Writer, in io.Reader) error {
 	}
 }
 
+// modeOf maps a subcommand to its mode, for the per-OS support check.
+func modeOf(cmd string) (platform.Mode, bool) {
+	switch cmd {
+	case "procs", "proc", "process", "ps":
+		return platform.Procs, true
+	case "ports", "port", "p":
+		return platform.Ports, true
+	case "models", "model", "m":
+		return platform.Models, true
+	case "pkg", "pkgs":
+		return platform.Pkg, true
+	}
+	return "", false
+}
+
 // parseFlags parses flags that may appear before or after positional args.
 func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 	var pos []string
@@ -148,6 +169,9 @@ func parseFlags(fs *flag.FlagSet, args []string) ([]string, error) {
 }
 
 func cmdPorts(args []string, out io.Writer) error {
+	if err := platform.Check(platform.Ports); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("ports", flag.ContinueOnError)
 	all := fs.Bool("all", false, "show every listening port, including system/app/tool")
 	fs.BoolVar(all, "a", false, "alias of --all")

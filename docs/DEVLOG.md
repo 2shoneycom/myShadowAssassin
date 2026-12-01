@@ -1,5 +1,15 @@
 # DEVLOG.md
 
+## v0.08 — 2026-12-01 (커밋 예정)
+- Phase 7(Windows 지원) 시작, 7-1 기반 완료 — 브랜치 `feat/windows`. 사용자 결정: Windows 지원, 패키지 범위(winget·scoop·chocolatey·VS/NuGet), 배포 방식은 나중에.
+- Windows 빌드 통과: 종료 신호(`proc/signal_*`), 디스크 스캐너 stat(`du/stat_*`), 모델 파일 식별자(`models/fileid_*`, NTFS 볼륨+파일 인덱스)를 OS별 파일로 분리. ports·procs의 `syscall.Kill`을 `proc.Terminate/Kill/Alive`로 교체.
+- `internal/platform`: 미이식 모드는 CLI·TUI에서 안내. 현재 Windows에서 4개 모드 모두 미지원 표시.
+- 버그 수정: `ports.ResolveProject`가 Windows 루트(`\`)에서 무한 루프 — Windows 테스트가 10분간 멈추며 발견.
+- `.gitattributes`(LF 고정): Windows `autocrlf=true` 체크아웃이 모든 파일을 CRLF로 바꿔 gofmt 검사가 실패하던 문제. CI에 windows-latest 추가.
+- macOS 전제 테스트 9개는 Windows에서 skip(이식 단계 표기), 심링크 테스트는 생성 실패 시 skip.
+- 이 PC에 Go 1.27.4 설치(winget).
+- 보고서: `report/2026-12-01-windows-7-1-foundation.md`
+
 ## v0.07 — 2026-12-01 (커밋 예정)
 - `shadow update [--check]`: 최신 릴리스 확인 → Homebrew 설치면 `brew update` + `brew upgrade --cask myshadowassassin` 실행, go install/소스 빌드는 방법 안내. 도움말·README 반영.
 - 발단: 0.6.0 배포 후에도 터미널의 shadow가 0.5.0(로컬 brew tap 사본이 오래됨)이라 도움말에 procs가 없어 보였음 — 소스 도움말 문제가 아니었음.

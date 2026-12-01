@@ -3,6 +3,7 @@ package pkgs
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,9 @@ func TestMatch(t *testing.T) {
 }
 
 func TestProjectsWalkAndCache(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("macOS project layout: ported to Windows in DEV_PLAN Phase 7-5")
+	}
 	home := t.TempDir()
 	mkfile(t, filepath.Join(home, "code", "web", "package.json"), "{}")
 	mkfile(t, filepath.Join(home, "code", "web", "node_modules", "a", "index.js"), "x")

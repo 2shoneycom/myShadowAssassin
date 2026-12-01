@@ -17,7 +17,7 @@
 
 ## 2. 목표
 
-하나의 CLI(`shadow`)로 아래 네 가지 모드를 제공한다. macOS(Apple Silicon) 우선.
+하나의 CLI(`shadow`)로 아래 네 가지 모드를 제공한다. macOS(Apple Silicon) 우선, Windows는 모드별로 순차 지원(아래 §3.1).
 
 ### 모드 1 — `shadow pkg` : 설치된 패키지 전체 + 용량
 - 패키지 매니저별(npm/pnpm/yarn 전역, pip/pipx/uv/conda, brew, cargo, go, gem, Xcode, Docker 등) 설치 목록을 **전부** 보여준다.
@@ -51,6 +51,11 @@
 - 읽기 동작은 부작용 없음. 삭제·종료는 확인 프롬프트(또는 `-y`)를 거친다.
 - 네 모드를 탭으로 묶은 TUI(`shadow` 단독 실행, 탭 순서 1 패키지 · 2 프로세스 · 3 포트 · 4 모델) 제공: 필터·정렬, 선택한 항목에 대해 확인 후 종료/언로드/삭제.
 
+### 3.1 Windows 지원 (2026-12-01 결정, DEV_PLAN Phase 7)
+- 네 모드를 Windows(amd64/arm64)에서도 같은 명령·같은 TUI로 제공한다. 모드별로 이식하며, 아직 이식되지 않은 모드는 "Windows에서 아직 지원하지 않습니다"로 안내한다.
+- 패키지 모드의 Windows 범위: 언어별 매니저(npm/pnpm/yarn, pip/uv/pipx/conda, go, cargo 등) + **winget, scoop, chocolatey, Visual Studio/NuGet**. (brew·Xcode는 macOS 전용)
+- 배포 방식(Scoop 버킷 / winget / zip)은 마지막 단계에서 결정.
+
 ## 4. 비목표 (현재)
-- Linux/Windows 지원 (구조는 막지 않되 우선 구현하지 않음).
+- Linux 지원 (구조는 막지 않되 우선 구현하지 않음).
 - 자동 정리/스케줄링.

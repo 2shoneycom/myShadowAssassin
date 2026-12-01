@@ -39,8 +39,9 @@ func TestDetect(t *testing.T) {
 	os.WriteFile(cask, []byte("x"), 0o755)
 	link := filepath.Join(root, "bin", "shadow")
 	os.MkdirAll(filepath.Dir(link), 0o755)
-	os.Symlink(cask, link)
-	if m := Detect(link); m != MethodBrew {
+	if err := os.Symlink(cask, link); err != nil {
+		t.Log("skipping symlink case (Windows without Developer Mode):", err)
+	} else if m := Detect(link); m != MethodBrew {
 		t.Errorf("symlink into Caskroom: %s", m)
 	}
 

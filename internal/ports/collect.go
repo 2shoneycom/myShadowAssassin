@@ -176,6 +176,9 @@ func ResolveProject(dir, home string) (name, path string) {
 			}
 			return name, d
 		}
+		if filepath.Dir(d) == d { // filesystem root ("\" or "C:\" on Windows): stop
+			break
+		}
 	}
 	return filepath.Base(dir), dir
 }
