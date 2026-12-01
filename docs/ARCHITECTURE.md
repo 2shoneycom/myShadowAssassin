@@ -6,7 +6,7 @@
 |---|---|
 | 언어 | Go 1.27 (Homebrew 설치) |
 | 대상 OS | macOS (darwin/arm64 우선). Windows는 모드별 이식 중 (D17) |
-| 배포 형태 | 단일 유니버설 바이너리 `shadow` (arm64+amd64) — Homebrew tap `2shoneycom/tap/myshadowassassin` |
+| 배포 형태 | macOS: 단일 유니버설 바이너리 `shadow` (arm64+amd64) — Homebrew tap `2shoneycom/tap/myshadowassassin` / Windows: amd64·arm64 zip — Scoop 버킷 `2shoneycom/scoop-bucket` |
 | 모듈 경로 | `github.com/2shoneycom/myShadowAssassin` |
 | 릴리스 | GoReleaser v2 (`.goreleaser.yaml`) + GitHub Actions (`.github/workflows/release.yml`, `ci.yml`) |
 | 라이선스 | MIT |
@@ -165,6 +165,12 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
   - 업그레이드 후 버전 확인은 `<prefix>/bin/shadow` 링크로 — 실행 중인 자신의 경로(이전 버전 Caskroom 폴더)는 업그레이드로 지워진다.
   - `go install`/소스 빌드: 자동 실행하지 않고 해당 방법만 안내. 릴리스 빌드가 아니면(dev, git describe) 비교 불가로 표시.
 - 미적용: Apple 코드서명·공증(Developer ID 필요) — 현재는 quarantine 제거로 대응.
+- **Windows 배포(Phase 7-6, 사용자 결정: Scoop 버킷)**: 같은 태그 릴리스에서 `shadow-windows` 빌드(windows amd64·arm64, CGO 없음)를 zip(`myshadowassassin_<ver>_windows_<arch>.zip`)으로 올리고, `scoops`가 `2shoneycom/scoop-bucket` 저장소의 `myshadowassassin.json`을 갱신한다(Homebrew tap과 같은 구조). 비밀은 `SCOOP_BUCKET_GITHUB_TOKEN`(scoop-bucket에 Contents 쓰기 권한; tap PAT에 저장소를 추가해 같은 값을 써도 됨).
+  - 빌드·압축·배포 채널을 `ids`로 묶는다: 유니버설 바이너리·tar.gz·cask는 `shadow`, zip·scoop은 `shadow-windows`. 묶지 않으면 cask가 Windows zip을, scoop이 macOS 파일을 집을 수 있다.
+  - 릴리스 워크플로는 그대로 macos-latest에서 실행(Windows 바이너리는 크로스 컴파일).
+  - 검증(이 Windows PC, goreleaser 2.20.3): `goreleaser check` 통과, 스냅샷 빌드로 tar.gz·zip 2개·cask·scoop 매니페스트 생성 확인 — 매니페스트는 64bit·arm64 zip만, cask는 macOS tar.gz만 가리킴. Windows exe 실행 확인. before 훅의 `go test ./...`가 Windows에서도 통과.
+  - `shadow update`: 실행 파일이 `scoop\apps\myshadowassassin\…`(또는 `$SCOOP` 아래)이면 Scoop 설치로 보고 `scoop update` → `scoop update myshadowassassin`. Scoop은 새 버전을 별도 폴더에 설치하고 `current`를 바꾸므로 실행 중인 exe를 덮어쓰지 않는다. 그 외 Windows 설치는 Scoop 설치 방법을 안내.
+  - 미적용: Windows 코드서명 — Scoop 다운로드는 MOTW(인터넷 출처 표시)가 붙지 않아 SmartScreen 경고 대상이 아니지만, 브라우저로 받은 zip은 경고가 날 수 있다.
 
 ### D16. 모드 2 — 개발 프로세스 (`internal/procs`)
 - 수집: `ps -U <uid>`(pid, ppid, %cpu, rss, etime, stat, tty, comm) + `ps -o args` + `lsof -a -d cwd -u <uid>` — 내 프로세스 전체를 명령 3번으로. 열린 포트는 `ports.ListeningByPID()`.

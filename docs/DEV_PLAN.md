@@ -125,6 +125,13 @@
 - ⏳ chocolatey: `C:\ProgramData\chocolatey\lib`, 관리자 권한 필요 표시
 - ⏳ Visual Studio·Windows SDK·.NET SDK(목록·크기, 삭제는 설치 관리자 안내), NuGet 캐시(`dotnet nuget locals all --clear`)
 
-### 7-6 — 배포 ⏳
-- ⏳ 방식 결정(Scoop 버킷 / winget / zip) — 사용자 결정 대기
-- ⏳ GoReleaser windows 빌드, `shadow update`의 Windows 설치 방식 감지
+### 7-6 — 배포 🔄
+사용자 결정: Scoop 버킷, 7-5b 전에 먼저 릴리스, feat/windows → main은 PR로 CI(macOS·Windows) 확인 후 병합.
+- ✅ GoReleaser: `shadow-windows` 빌드(amd64·arm64) → zip, `scoops` → `2shoneycom/scoop-bucket`, 채널별 `ids` 분리, release.yml에 `SCOOP_BUCKET_GITHUB_TOKEN`
+- ✅ `shadow update`: Scoop 설치 감지 → `scoop update myshadowassassin`, 그 외 Windows는 Scoop 설치 안내
+- ✅ 로컬 검증: goreleaser 2.20.3(winget) `check` + 스냅샷 빌드(zip·tar.gz·cask·scoop 매니페스트)
+- ✅ (사용자) `SCOOP_BUCKET_GITHUB_TOKEN` 시크릿 등록. ⏳ `2shoneycom/scoop-bucket`에 커밋 1개 이상 있는지 확인(빈 저장소면 v0.5.0 tap 때처럼 실패)
+- ✅ PR CI 1차: macOS 통과, Windows `TestDetect` 실패 → 수정(Caskroom 경로를 `/`로 정규화)
+- ✅ (사용자) `git merge origin/main` → README에 Windows 설치·차이점 추가
+- ⏳ (사용자) 커밋·push → PR CI 통과 → main 병합
+- ⏳ (사용자) 태그 `v0.8.0` 푸시 → 릴리스 → `scoop install`로 실제 설치·`shadow update` 확인

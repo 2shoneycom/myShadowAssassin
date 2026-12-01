@@ -18,6 +18,11 @@ const (
 	Repo     = "2shoneycom/myShadowAssassin"
 	CaskName = "myshadowassassin"
 	TapCask  = "2shoneycom/tap/myshadowassassin"
+	// Scoop (Windows): `scoop bucket add 2shoneycom https://github.com/2shoneycom/scoop-bucket`
+	// then `scoop install myshadowassassin`.
+	ScoopApp       = "myshadowassassin"
+	ScoopBucket    = "2shoneycom"
+	ScoopBucketURL = "https://github.com/2shoneycom/scoop-bucket"
 )
 
 // Release is the latest published GitHub release.
@@ -95,6 +100,7 @@ type Method string
 
 const (
 	MethodBrew      Method = "brew"       // Homebrew cask (Caskroom)
+	MethodScoop     Method = "scoop"      // Scoop app (Windows)
 	MethodGoInstall Method = "go-install" // $GOPATH/bin
 	MethodSource    Method = "source"     // a local build (bin/shadow, …)
 )
@@ -104,8 +110,14 @@ func Detect(exe string) Method {
 	if r, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = r
 	}
-	if strings.Contains(exe, "/Caskroom/"+CaskName+"/") {
+	// Compare with "/" so the check holds whatever the OS separator is (the
+	// Windows CI runner can create the test's symlink; a local Windows without
+	// Developer Mode cannot, which hid this until CI, 2026-12-02).
+	if strings.Contains(filepath.ToSlash(exe), "/Caskroom/"+CaskName+"/") {
 		return MethodBrew
+	}
+	if isScoopApp(exe) {
+		return MethodScoop
 	}
 	gopath := os.Getenv("GOPATH")
 	if gopath == "" {
@@ -137,4 +149,18 @@ func BrewPath(exe string) string {
 		}
 	}
 	return "brew"
+}
+
+// isScoopApp: the exe lives in Scoop's app folder
+// (~/scoop/apps/myshadowassassin/<version|current>/shadow.exe, or under $SCOOP).
+func isScoopApp(exe string) bool {
+	p := strings.ToLower(filepath.ToSlash(exe))
+	marker := "/apps/" + ScoopApp + "/"
+	if strings.Contains(p, "/scoop"+marker) {
+		return true
+	}
+	if root := os.Getenv("SCOOP"); root != "" {
+		return strings.HasPrefix(p, strings.ToLower(filepath.ToSlash(root))+marker)
+	}
+	return false
 }

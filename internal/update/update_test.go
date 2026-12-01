@@ -53,6 +53,16 @@ func TestDetect(t *testing.T) {
 	if m := Detect(gobin); m != MethodGoInstall {
 		t.Errorf("GOPATH/bin: %s", m)
 	}
+	scoop := filepath.Join(t.TempDir(), "scoop", "apps", ScoopApp, "current", "shadow.exe")
+	os.MkdirAll(filepath.Dir(scoop), 0o755)
+	os.WriteFile(scoop, []byte("x"), 0o755)
+	if m := Detect(scoop); m != MethodScoop {
+		t.Errorf("scoop app: %s", m)
+	}
+	t.Setenv("SCOOP", filepath.Join(t.TempDir(), "custom"))
+	if m := Detect(filepath.Join(os.Getenv("SCOOP"), "apps", ScoopApp, "0.8.0", "shadow.exe")); m != MethodScoop {
+		t.Errorf("scoop app under $SCOOP: %s", m)
+	}
 	if m := Detect(filepath.Join(t.TempDir(), "shadow")); m != MethodSource {
 		t.Errorf("other: %s", m)
 	}

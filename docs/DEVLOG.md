@@ -1,5 +1,13 @@
 # DEVLOG.md
 
+## v0.14 — 2026-12-02 (커밋 예정)
+- Phase 7-6 배포 준비(사용자 결정: Scoop 버킷, 7-5b 전 릴리스, PR로 CI 확인 후 main 병합).
+- GoReleaser: Windows amd64·arm64 zip + Scoop 매니페스트(`2shoneycom/scoop-bucket`), 채널별 `ids` 분리, release.yml에 `SCOOP_BUCKET_GITHUB_TOKEN`.
+- `shadow update`: Scoop 설치 감지(`scoop\apps\myshadowassassin`, `$SCOOP`) → `scoop update`, 그 외 Windows는 Scoop 설치 안내.
+- 로컬 검증: goreleaser 2.20.3(winget 설치) check·스냅샷 빌드 성공, 매니페스트/cask가 각자 OS 파일만 가리킴.
+- PR CI 결과: macOS 통과(Windows 작업의 첫 macOS 검증), windows-latest에서 `TestDetect` 실패 — Caskroom 판정이 `/`로만 비교해 Windows 경로(`\`)에서 실패. 로컬 Windows는 개발자 모드가 꺼져 심링크를 못 만들어 이 케이스가 늘 건너뛰어졌고, CI 러너(관리자)에서 처음 실행됨. `filepath.ToSlash`로 비교하도록 수정.
+- 보고서: `report/2026-12-02-windows-7-6-release.md`
+
 ## v0.13 — 2026-12-02 (커밋 예정)
 - Phase 7-5a 완료: **Windows에서 패키지 모드 동작** (`shadow pkg`, `pkg rm`, `pkg clean`, TUI 1번 탭) — 이제 Windows에서 4개 모드 모두 실행 가능(Windows 전용 매니저는 7-5b).
 - 디스크 스캐너 Windows 가속(디렉터리 목록 메타데이터 사용, 약 5배), 크기는 4KiB 클러스터 올림·클라우드 자리표시자 0·압축/sparse 실제 할당.
