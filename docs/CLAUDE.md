@@ -59,3 +59,4 @@
 - OS마다 다른 코드는 `*_unix.go`(`//go:build !windows`) / `*_windows.go`로 나누고, 공통 로직에는 OS 분기를 넣지 않는다. 새 모드·기능은 `platform.Check`로 미지원 OS를 안내한다. (ARCHITECTURE D17)
 - macOS를 전제한 테스트는 Windows에서 `t.Skip("…: ported to Windows in DEV_PLAN Phase 7-x")`로 표시하고, 이식할 때 skip을 지운다.
 - Windows 장비: Go는 `C:\Program Files\Go\bin`(winget 설치), make 없음 → `go build ./cmd/shadow`, `go test ./...` 직접 실행. 크로스 확인은 `GOOS=darwin go vet ./...`.
+- Windows 경로(`\`)가 들어간 코드·문서를 스크립트로 고칠 때는 일반 Python 문자열을 쓰지 않는다 — `\n`·`\t`·`\b`가 줄바꿈·탭·백스페이스로 바뀌어 파일이 깨진다(Phase 7 중 세 번 발생). Edit/Write 도구를 쓰거나 raw 문자열을 쓴다.

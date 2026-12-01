@@ -143,6 +143,7 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - 탭 3개(포트/모델/패키지)의 데이터는 시작 시 동시에 비동기 로드. 패키지 탭은 D12 크기 캐시 덕에 약 4초, `R`로 캐시 무시 재측정.
 - 표는 Bubbles table 대신 직접 구현(`internal/tui/table.go`): 한글 폭 처리(`ui.Width`)를 그대로 쓰고, 필터(여러 단어 AND)·정렬 순환·새로고침 후 커서 유지(행 데이터의 key)가 필요해서.
 - 색은 ANSI 16색 팔레트만 사용 → 사용자의 터미널 테마(라이트/다크)를 따른다.
+- 선택 줄은 반전(Reverse)으로 표시하되 크기 막대 구간은 반전하지 않는다(`cursorLine`): "█"는 셀을 글자색으로 채우므로 반전되면 배경색 구멍이 된다. 막대 문자는 `ui.Bar`로 통일, 작은 값 표시는 macOS `▏` / Windows `|`(콘솔 글꼴에 `▏`가 없어 상자로 보이는 경우가 있음).
 - 삭제·종료는 **선택한 행 하나**에만, 항상 확인 창(y/n)을 거친다. CLI의 이름 매칭 모호성(D8)이 원천적으로 없다. 확인 창에 실행될 명령·선행 단계(docker 컨테이너 삭제)·영향(시뮬레이터 N대 실행 불가)을 그대로 보여준다. 자동 삭제 불가 항목은 창 없이 사유만 상태줄에 표시.
 - 패키지 탭: 매니저·종류 요약 → Enter로 해당 항목 목록 → Esc로 복귀, `f`로 전체 항목 목록, `c`로 선택 매니저의 캐시 일괄 정리.
 - 테스트: 모델에 `WindowSizeMsg`·로드 결과·키 입력을 직접 넣고 `render()` 결과와 상태를 검사(`tui_test.go`). 실제 pty 기동은 `script`로 확인.
@@ -226,3 +227,15 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
 - **macOS 영향 없음**: `proc.GPUMemory`·`proc.Modules`는 macOS에서 nil(통합 메모리). `proc.OpenFiles`에 후보 PID 인자가 추가됐지만 macOS는 지금처럼 `lsof -u` 한 번이다.
 - 경로: llama.cpp 캐시는 `%LOCALAPPDATA%\llama.cpp`. Ollama(`~\.ollama\models`), HF(`~\.cache\huggingface\hub`), LM Studio(`~\.lmstudio`)는 macOS와 같다. Ollama 설치 폴더 `AppData\Local\Programs\Ollama` 안의 프로세스는 Ollama로 본다(Ollama.app과 같은 취급).
 - 실측(이 PC): `pytorch · Qwen/Qwen3-TTS-12Hz-0.6B-Base · 3.5GB · AI_Streamer/services/tts`(0.38초). HF 캐시에는 `refs`만 남은 중단된 다운로드 1건(0B)만 있었고, Qwen3-TTS 가중치는 표준 캐시 밖에 있다.
+
+#### D17-4. 패키지 모드 기반 (7-5a)
+- **디스크 스캐너**(`du/stat_windows.go`): 디렉터리 목록(`os.ReadDir` = FindNextFile)이 크기·속성을 함께 주므로 파일마다 `Lstat`을 부르지 않는다(`readDir`를 OS별로). 실측: 같은 폴더에서 초당 약 6만 → 28만~83만 파일. 첫 실행(디스크 캐시 비어 있음) `shadow pkg` 16.5초, 이후 0.6초.
+- **크기 = 디스크 할당량 근사**(탐색기의 "디스크 할당 크기"): 4KiB 클러스터 단위 올림(macOS 블록 기준과 같은 취지), 클라우드 자리표시자(OneDrive 온라인 전용: OFFLINE·RECALL 속성)는 0, 압축·sparse 파일만 `GetCompressedFileSizeW`로 실제 할당량. MFT 상주 작은 파일·볼륨별 클러스터 크기는 반영하지 않는다.
+- **하드링크 미검출**: 링크 수·파일 ID는 파일을 열어야(`GetFileInformationByHandle`) 알 수 있어 node_modules 규모에서는 너무 느리다 → pnpm store와 프로젝트 node_modules가 이중 계산될 수 있다(알려진 한계).
+- **휴지통**(사용자 결정, `pkgs/trash_windows.go`): `SHFileOperationW(FO_DELETE, FOF_ALLOWUNDO|FOF_NOCONFIRMATION|FOF_SILENT|FOF_NOERRORUI|FOF_WANTNUKEWARNING)`. shadow가 이미 확인을 받았으므로 일반 확인 창은 끄되, 휴지통에 못 들어가 **영구 삭제될 상황에서는 Windows가 경고 창으로 묻는다**(조용한 영구 삭제 없음). 이동 후 경로가 남아 있으면 실패로 본다. 실측: 휴지통 항목의 원래 위치까지 확인. macOS는 그대로 `~/.Trash` 이름 바꾸기(`trash_unix.go`).
+- **수집기 목록 OS별**(`collectors_*.go`): brew·Xcode·CocoaPods는 `//go:build !windows`. 도움말·안내의 대상 목록은 `pkgs.CollectorNames()`로 생성.
+- **node(Windows)**: 설치판(`C:\Program Files\nodejs`, 삭제는 설정 안내), nvm-windows(`NVM_HOME` 또는 `%APPDATA%\nvm\vX`, `nvm uninstall`), fnm, volta. 버전 폴더의 `node_modules`는 그 버전의 `npm.cmd`로, 기본 prefix `%APPDATA%\npm\node_modules`는 PATH의 npm으로 삭제. 캐시는 `%LOCALAPPDATA%`(npm-cache·Yarn·deno·node-gyp·pnpm·ms-playwright).
+- **python(Windows)**: python.org 설치판(사용자별 `%LOCALAPPDATA%\Programs\Python\PythonXYZ`, 전체 사용자 `C:\Program Files\PythonXYZ`; 삭제는 설정 안내), uv(`%APPDATA%\uv\python`), pyenv-win, conda. 패키지는 `Lib\site-packages`, 인터프리터는 루트의 `python.exe`. `pip --user`(`%APPDATA%\Python\PythonXYZ\site-packages`)는 같은 버전의 python.org 인터프리터로 삭제. 인터프리터를 찾은 뒤의 처리(패키지·런타임 항목)는 공통 `interpItems`.
+- **docker**: 조회(`docker system df`)와 삭제 실행 시 `ports.DockerExe()`(PATH에 없으면 Docker Desktop 기본 위치). 표시용 명령은 `docker …` 그대로 두고 실행 직전에 경로로 바꾼다(`toolPath`). 데몬이 꺼져 있으면 WSL 디스크(`%LOCALAPPDATA%\Docker\wsl\disk\docker_data.vhdx`)만 표시.
+- **프로젝트 탐색**: 홈의 `AppData`·`scoop` 제외, `Type() == ModeDir`만 들어감(심링크·정션 제외).
+- 실측(이 PC): 합계 43.3GB — 프로젝트 의존성 26.3GB(TTS 실험 venv 5개가 각 5GB 안팎), uv 캐시 16.1GB, go 캐시 623MB, python.org 3.12 146MB, uv python 51MB, pip 패키지 5개.

@@ -2,13 +2,13 @@ package pkgs
 
 import (
 	"errors"
+
 	"fmt"
+	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-	"time"
 )
 
 // Match finds items of a manager (or group) whose name equals query
@@ -82,14 +82,14 @@ func Remove(it Item, w io.Writer) error {
 		return fmt.Errorf("자동 삭제 불가: %s", a.Desc)
 	}
 	for _, st := range a.Pre {
-		cmd := exec.Command(st.Argv[0], st.Argv[1:]...)
+		cmd := exec.Command(toolPath(st.Argv[0]), st.Argv[1:]...)
 		cmd.Stdout, cmd.Stderr = w, w
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("%s: %w", st.Desc, err)
 		}
 	}
 	if len(a.Argv) > 0 {
-		cmd := exec.Command(a.Argv[0], a.Argv[1:]...)
+		cmd := exec.Command(toolPath(a.Argv[0]), a.Argv[1:]...)
 		cmd.Env = append(os.Environ(), a.Env...)
 		cmd.Stdout, cmd.Stderr = w, w
 		return cmd.Run()
@@ -102,20 +102,13 @@ func Remove(it Item, w io.Writer) error {
 	return nil
 }
 
-// MoveToTrash moves p into ~/.Trash (renaming on conflict). It only renames —
-// if p is on another volume the move fails rather than deleting anything.
-func MoveToTrash(p string) error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
+// toolPath resolves a command name when PATH may not have it: docker is found
+// where Docker Desktop installs it even in a terminal opened before the install.
+func toolPath(name string) string {
+	if name == "docker" {
+		if p := ports.DockerExe(); p != "" {
+			return p
+		}
 	}
-	trash := filepath.Join(home, ".Trash")
-	dst := filepath.Join(trash, filepath.Base(p))
-	if exists(dst) {
-		dst = filepath.Join(trash, fmt.Sprintf("%s %s", filepath.Base(p), time.Now().Format("150405.000")))
-	}
-	if err := os.Rename(p, dst); err != nil {
-		return fmt.Errorf("휴지통으로 이동 실패 (%s): %w", p, err)
-	}
-	return nil
+	return name
 }

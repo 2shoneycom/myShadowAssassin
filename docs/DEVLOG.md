@@ -1,5 +1,16 @@
 # DEVLOG.md
 
+## v0.13 — 2026-12-02 (커밋 예정)
+- Phase 7-5a 완료: **Windows에서 패키지 모드 동작** (`shadow pkg`, `pkg rm`, `pkg clean`, TUI 1번 탭) — 이제 Windows에서 4개 모드 모두 실행 가능(Windows 전용 매니저는 7-5b).
+- 디스크 스캐너 Windows 가속(디렉터리 목록 메타데이터 사용, 약 5배), 크기는 4KiB 클러스터 올림·클라우드 자리표시자 0·압축/sparse 실제 할당.
+- 휴지통(사용자 결정): Windows 휴지통, 영구 삭제될 상황엔 경고 창. E2E로 휴지통의 원래 위치까지 확인.
+- node·python Windows판, go·rust·java·ruby·docker 경로 OS별, 수집기 목록·도움말 대상 OS별, pkgs docker가 `DockerExe()` 공유.
+- 버그(테스트로 발견): Windows ruby gem 경로에서 루트를 한 단계 덜 올라감.
+- 실측: 합계 43.3GB(프로젝트 venv 26.3GB, uv 캐시 16.1GB …), 첫 실행 16.5초·이후 0.6초.
+- CLAUDE.md: Windows 경로를 Python 일반 문자열로 편집하지 않는다는 규칙 추가.
+- TUI 버그 수정(사용자 제보, 스크린샷): 선택된 줄의 크기 막대가 반전되어 구멍처럼 보임 — 반전된 "█"는 배경색 블록이 된다(macOS에도 있던 버그). 선택 줄에서 막대 구간만 반전하지 않음. 작은 값 표시 "▏"는 Windows 콘솔 글꼴에 없어 "?" 상자로 보임 → Windows는 `|`(`ui.BarTick`).
+- 보고서: `report/2026-12-02-windows-7-5a-pkg.md`
+
 ## v0.12 — 2026-12-02 (커밋 예정)
 - Phase 7-4 완료: **Windows에서 모델 모드 동작** (`shadow models [-r|-d|--dup]`, `models stop`, TUI 4번 탭) — 이제 Windows에서 패키지 외 3개 모드 지원.
 - 엔진 무관 감지(사용자 결정): 개발 프로세스의 전용 GPU 메모리(PDH, ≥256MB) 또는 매핑된 모델 파일 → 엔진은 DLL로(PyTorch 등), 모델은 매핑 파일/`--model`로. 모든 행에 프로세스별 VRAM.

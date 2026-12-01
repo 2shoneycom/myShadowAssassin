@@ -3,7 +3,6 @@
 package du
 
 import (
-	"os"
 	"path/filepath"
 	"runtime"
 	"sync"
@@ -29,6 +28,12 @@ type Scanner struct {
 }
 
 type inode struct{ dev, ino uint64 }
+
+// dirEntry is one entry of a directory listing with its metadata (readDir in stat_*.go).
+type dirEntry struct {
+	name string
+	stat stat
+}
 
 // stat is the part of a file's metadata the scanner needs (see stat_*.go).
 type stat struct {
@@ -119,24 +124,14 @@ func (s *Scanner) count(u *usage, st stat) {
 // walk reads dir and recurses into subdirectories; subdirectories are handed
 // to new goroutines while the semaphore has room, otherwise walked inline.
 func (s *Scanner) walk(dir string, dev uint64, u *usage, wg *sync.WaitGroup) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	names, _ := f.Readdirnames(-1)
-	f.Close()
-
 	var local int64
 	var localFiles int64
-	for _, name := range names {
-		p := filepath.Join(dir, name)
+	for _, e := range readDir(dir) {
+		p := filepath.Join(dir, e.name)
 		if _, done := s.claimed.Load(p); done {
 			continue // measured on its own already
 		}
-		st, ok := lstat(p)
-		if !ok {
-			continue
-		}
+		st := e.stat
 		isDir := st.dir
 		if isDir && st.dev != dev {
 			continue // mount point: belongs to another filesystem

@@ -7,49 +7,17 @@ import (
 	"strings"
 )
 
-// collectPython: interpreters (uv, pyenv, conda, brew), packages in each
-// interpreter's site-packages, uv/pipx tools, and pip/uv/poetry caches.
-func collectPython(e *Env) []Item {
+// interp is one Python installation: its install dir (measured as the
+// runtime; empty when another collector owns it) and its site-packages dirs.
+type interp struct {
+	manager, name, root string
+	sites               []string
+}
+
+// interpItems lists the packages in each interpreter's site-packages and the
+// interpreter itself, with the official way to remove each.
+func interpItems(interps []interp) []Item {
 	var items []Item
-
-	type interp struct {
-		manager, name, root string // root: install dir (measured as runtime)
-		sites               []string
-	}
-	var interps []interp
-
-	uvPy := e.H(".local", "share", "uv", "python")
-	for _, d := range subdirs(uvPy) {
-		root := filepath.Join(uvPy, d)
-		interps = append(interps, interp{"uv", d, root, globSites(root)})
-	}
-	for _, d := range subdirs(e.H(".pyenv", "versions")) {
-		root := e.H(".pyenv", "versions", d)
-		interps = append(interps, interp{"pyenv", d, root, globSites(root)})
-	}
-	for _, base := range []string{"miniconda3", "anaconda3", "miniforge3", "mambaforge", "opt/anaconda3", "opt/miniconda3"} {
-		root := e.H(base)
-		if !isDir(root) {
-			continue
-		}
-		interps = append(interps, interp{"conda", base + " (base)", root, globSites(root)})
-		for _, env := range subdirs(filepath.Join(root, "envs")) {
-			p := filepath.Join(root, "envs", env)
-			interps = append(interps, interp{"conda", env, p, globSites(p)})
-		}
-	}
-	// Homebrew python: the interpreter is listed by the brew collector, but its
-	// site-packages (pip install --break-system-packages …) live outside Cellar.
-	brewSites, _ := filepath.Glob("/opt/homebrew/lib/python3*/site-packages")
-	for _, s := range brewSites {
-		interps = append(interps, interp{"brew", filepath.Base(filepath.Dir(s)), "", []string{s}})
-	}
-	// User site for macOS' system python (pip3 install --user).
-	userSites, _ := filepath.Glob(e.H("Library", "Python", "*", "lib", "python", "site-packages"))
-	for _, s := range userSites {
-		interps = append(interps, interp{"system", "python " + filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(s)))) + " (--user)", "", []string{s}})
-	}
-
 	for _, in := range interps {
 		for _, site := range in.sites {
 			for _, p := range sitePackages(site) {
@@ -79,62 +47,28 @@ func collectPython(e *Env) []Item {
 			if strings.HasSuffix(in.name, "(base)") {
 				rt.Remove = &Action{Desc: "conda 본체는 직접 삭제하세요", Manual: true}
 			}
+		case "python.org":
+			rt.Remove = &Action{Desc: "설정 > 앱에서 Python " + in.name + " 제거", Manual: true}
 		}
 		items = append(items, rt)
 	}
-
-	// Tools with their own venvs.
-	for _, t := range subdirs(e.H(".local", "share", "uv", "tools")) {
-		items = append(items, Item{Manager: "uv", Kind: KindPackage, Name: t, Note: "uv tool",
-			Path:   e.H(".local", "share", "uv", "tools", t),
-			Remove: &Action{Desc: "uv tool uninstall " + t, Argv: []string{"uv", "tool", "uninstall", t}}})
-	}
-	for _, t := range subdirs(e.H(".local", "pipx", "venvs")) {
-		items = append(items, Item{Manager: "pipx", Kind: KindPackage, Name: t,
-			Path:   e.H(".local", "pipx", "venvs", t),
-			Remove: &Action{Desc: "pipx uninstall " + t, Argv: []string{"pipx", "uninstall", t}}})
-	}
-
-	items = append(items,
-		cacheItem("uv", "uv 캐시", uvCacheDir(e), "uv", "cache", "clean"),
-		cacheItem("pip", "pip 캐시", e.H("Library", "Caches", "pip")),
-		cacheItem("poetry", "poetry 캐시·가상환경", e.H("Library", "Caches", "pypoetry")),
-		cacheItem("conda", "conda 패키지 캐시", e.H(".conda", "pkgs")),
-	)
 	return items
 }
 
-func uvCacheDir(e *Env) string {
-	if v := os.Getenv("UV_CACHE_DIR"); v != "" {
-		return v
+// pythonToolItems: CLI tools installed into their own venvs by uv and pipx.
+func pythonToolItems(uvTools, pipxVenvs string) []Item {
+	var items []Item
+	for _, t := range subdirs(uvTools) {
+		items = append(items, Item{Manager: "uv", Kind: KindPackage, Name: t, Note: "uv tool",
+			Path:   filepath.Join(uvTools, t),
+			Remove: &Action{Desc: "uv tool uninstall " + t, Argv: []string{"uv", "tool", "uninstall", t}}})
 	}
-	return e.H(".cache", "uv")
-}
-
-func globSites(root string) []string {
-	s, _ := filepath.Glob(filepath.Join(root, "lib", "python3*", "site-packages"))
-	return s
-}
-
-// pythonBin finds the interpreter owning a site-packages dir.
-func pythonBin(root, site string) string {
-	if root == "" {
-		// /opt/homebrew/lib/python3.13/site-packages → /opt/homebrew/bin/python3.13
-		ver := filepath.Base(filepath.Dir(site))
-		if strings.HasPrefix(site, "/opt/homebrew/") {
-			p := filepath.Join("/opt/homebrew/bin", ver)
-			if exists(p) {
-				return p
-			}
-		}
-		return ""
+	for _, t := range subdirs(pipxVenvs) {
+		items = append(items, Item{Manager: "pipx", Kind: KindPackage, Name: t,
+			Path:   filepath.Join(pipxVenvs, t),
+			Remove: &Action{Desc: "pipx uninstall " + t, Argv: []string{"pipx", "uninstall", t}}})
 	}
-	for _, n := range []string{"python3", "python"} {
-		if p := filepath.Join(root, "bin", n); exists(p) {
-			return p
-		}
-	}
-	return ""
+	return items
 }
 
 type pyPkg struct {

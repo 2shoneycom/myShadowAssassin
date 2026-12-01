@@ -11,6 +11,7 @@ import (
 	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 	"github.com/2shoneycom/myShadowAssassin/internal/procs"
+	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
 
 func press(m *model, keys ...string) tea.Cmd {
@@ -171,3 +172,22 @@ func TestUnsupportedModeShowsReason(t *testing.T) {
 var ansiRe = regexp.MustCompile(`\x1b\[[0-9;:?]*[a-zA-Z]`)
 
 func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
+
+// The selected row is reversed, but its size bar must not be: a reversed "█"
+// turns into a hole of background color (seen on Windows, 2026-12-02).
+func TestCursorLineKeepsBarSolid(t *testing.T) {
+	bar := ui.Bar(5)
+	cases := []struct{ in, pre, mid, post string }{
+		{"project  deps  9  26.3GB  " + bar + "    ", "project  deps  9  26.3GB  ", bar, "    "},
+		{"pip  package  5  45.9MB  " + ui.BarTick + "  ", "pip  package  5  45.9MB  ", ui.BarTick, "  "},
+	}
+	for _, c := range cases {
+		want := stCursor.Render(c.pre) + c.mid + stCursor.Render(c.post)
+		if got := cursorLine(c.in); got != want {
+			t.Errorf("cursorLine(%q):\n got %q\nwant %q", c.in, got, want)
+		}
+	}
+	if got := cursorLine("no bar here"); got != stCursor.Render("no bar here") {
+		t.Errorf("row without bar: %q", got)
+	}
+}

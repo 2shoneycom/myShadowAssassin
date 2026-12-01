@@ -17,7 +17,7 @@ func write(t *testing.T, p string, n int) {
 
 func TestSizeAndHardlinkDedupe(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("hardlink detection: ported to Windows in DEV_PLAN Phase 7-5")
+		t.Skip("hardlinks are not detected on Windows (ARCHITECTURE D17-4)")
 	}
 	root := t.TempDir()
 	store := filepath.Join(root, "store")

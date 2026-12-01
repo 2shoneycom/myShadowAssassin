@@ -260,11 +260,8 @@ func groupRows(items []pkgs.Item) []row {
 	var rows []row
 	for _, g := range groups {
 		bar := ""
-		if max > 0 {
-			bar = strings.Repeat("█", int(float64(g.Size)/float64(max)*30))
-			if bar == "" {
-				bar = "▏"
-			}
+		if max > 0 && g.Size > 0 {
+			bar = ui.Bar(int(float64(g.Size) / float64(max) * 30))
 		}
 		rows = append(rows, row{
 			cells:  []string{g.Manager, g.Kind, strconv.Itoa(g.Items), ui.Bytes(g.Size), bar},

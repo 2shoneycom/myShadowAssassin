@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
 	"github.com/2shoneycom/myShadowAssassin/internal/platform"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 	"github.com/2shoneycom/myShadowAssassin/internal/proc"
@@ -38,7 +39,7 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
   1) 패키지
   shadow pkg [대상...] [--flat] [--top N] [--json] [--root DIR] [--refresh]
                                          설치된 패키지·런타임·캐시·프로젝트 의존성과 용량
-                                         대상: node python brew go ruby rust java cocoapods xcode docker projects
+                                         대상: {{TARGETS}}
                                                또는 npm pip uv gem cargo gradle … (없으면 매니저별 요약)
                                          프로젝트 폴더 크기는 캐시됨 (--refresh 로 재측정)
   shadow pkg rm <ID>... | <manager> <이름[@버전]>... [-y] [--all] [--with-containers]
@@ -71,6 +72,11 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
   shadow update [--check]                최신 버전으로 업데이트 (Homebrew 설치면 brew update && brew upgrade 실행)
   shadow version
 `
+
+// usageText fills in the package targets available on this OS.
+func usageText() string {
+	return strings.Replace(usage, "{{TARGETS}}", strings.Join(pkgs.CollectorNames(), " "), 1)
+}
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stdin); err != nil {
@@ -129,10 +135,10 @@ func run(args []string, out io.Writer, in io.Reader) error {
 		fmt.Fprintln(out, versionString())
 		return nil
 	case "help", "--help", "-h":
-		fmt.Fprint(out, usage)
+		fmt.Fprint(out, usageText())
 		return nil
 	default:
-		fmt.Fprint(os.Stderr, usage)
+		fmt.Fprint(os.Stderr, usageText())
 		return fmt.Errorf("알 수 없는 명령: %s", args[0])
 	}
 }

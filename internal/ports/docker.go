@@ -30,6 +30,10 @@ type dockerPS struct {
 	Labels string `json:"Labels"`
 }
 
+// DockerExe returns the docker CLI path ("" when Docker is not installed),
+// also finding Docker Desktop where PATH does not (see dockerexe_windows.go).
+func DockerExe() string { return dockerExe() }
+
 // DockerPorts maps published host TCP ports to their containers.
 // Returns an empty map if docker is not installed or the daemon is not running.
 func DockerPorts() map[int]*Container {

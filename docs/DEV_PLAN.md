@@ -105,12 +105,25 @@
 - ⏳ 후속: Ollama·LM Studio 실측 — 사용자 결정으로 설치하지 않음, 단위 테스트로만 확인
 - ⏳ 후속: 표준 캐시 밖에 받은 모델(이 PC의 Qwen3-TTS) — "흩어진 모델 파일 탐색"(Phase 2·3 후속)과 함께
 
-### 7-5 — 모드 1 패키지 ⏳
-- ⏳ `du` 보완: 할당 크기, 하드링크(pnpm store), OneDrive 등 클라우드 자리표시자 파일
-- ⏳ 언어별 매니저의 Windows 경로(npm/pnpm/yarn, pip/uv/pipx/conda, go, cargo, gem…)
-- ⏳ winget, scoop, chocolatey, Visual Studio/NuGet (사용자 결정 범위)
-- ⏳ 삭제: 휴지통 이동(Windows 휴지통 API), 매니저 공식 명령, 크기 캐시 위치(`%LOCALAPPDATA%`)
-- ⏳ `internal/pkgs/docker.go`도 `docker`를 이름으로만 호출 → ports의 `dockerExe()`(Docker Desktop 기본 위치 대체)를 공유하도록
+### 7-5 — 모드 1 패키지 🔄
+두 단계로 나눔: 7-5a 기반(언어별 매니저까지, 패키지 모드 활성화) → 7-5b Windows 매니저.
+
+#### 7-5a — 기반 ✅
+- ✅ `du` Windows: 디렉터리 목록의 메타데이터 사용(`ReadDir`, 파일별 시스템 콜 없음 → 초당 약 6만 → 28~83만 파일), 4KiB 클러스터 올림, 클라우드 자리표시자 0, 압축·sparse는 실제 할당량
+- ✅ 휴지통(사용자 결정): Windows 휴지통(`SHFileOperation` + 영구 삭제될 상황엔 경고 창), macOS `~/.Trash`는 `trash_unix.go`로
+- ✅ 수집기 목록 OS별: Windows는 brew·Xcode·CocoaPods 제외(빌드 태그), 도움말·안내 문구의 대상 목록도 OS별
+- ✅ node Windows판(설치판·nvm-windows·fnm·volta, `%APPDATA%\npm` 전역, `%LOCALAPPDATA%` 캐시), python Windows판(python.org·uv·pyenv-win·conda, `Lib\site-packages`, `pip --user`), 공통 부분(`interpItems`, `pythonToolItems`) 분리
+- ✅ go·rust·java·ruby 기본 경로 OS별, `.exe` 이름 처리, Docker WSL 디스크 경로
+- ✅ pkgs의 docker 호출이 ports `DockerExe()` 공유(조회·삭제 모두), 크기 캐시는 원래 `os.UserCacheDir`(= `%LOCALAPPDATA%`)라 변경 없음
+- ✅ 프로젝트 탐색: 홈의 AppData·scoop 제외, 정션 미진입
+- ⏳ 후속: 하드링크 검출(pnpm store) — 파일마다 열어야 해서 보류, 이중 계산 가능(D17-4)
+- ⏳ 후속: 휴지통에 못 들어가는 크기일 때의 경고 창 흐름 실측
+
+#### 7-5b — Windows 매니저 ⏳
+- ⏳ winget(사용자 결정 범위): 포터블 패키지(`WinGet\Packages`) + 다운로드 캐시, `winget uninstall --id`. 설치 프로그램(MSI/EXE)으로 깐 앱은 제외, `winget list` 호출 안 함(D11)
+- ⏳ scoop: `~\scoop\apps`, 캐시, `scoop uninstall`·`scoop cache rm`
+- ⏳ chocolatey: `C:\ProgramData\chocolatey\lib`, 관리자 권한 필요 표시
+- ⏳ Visual Studio·Windows SDK·.NET SDK(목록·크기, 삭제는 설치 관리자 안내), NuGet 캐시(`dotnet nuget locals all --clear`)
 
 ### 7-6 — 배포 ⏳
 - ⏳ 방식 결정(Scoop 버킷 / winget / zip) — 사용자 결정 대기
