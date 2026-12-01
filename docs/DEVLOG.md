@@ -1,5 +1,14 @@
 # DEVLOG.md
 
+## v0.06 — 2026-12-01 (커밋 예정)
+- 첫 릴리스(v0.5.0) 실패 대응: GitHub Release 업로드는 성공, tap 갱신 단계에서 실패(tap 저장소가 빈 상태) → 재실행 시 `422 already_exists`.
+- `.goreleaser.yaml`에 `release.replace_existing_artifacts: true` (재실행 안전).
+- GitHub Actions 메이저 업그레이드: checkout@v7, setup-go@v7, goreleaser-action@v7 (Node 20 deprecated 경고).
+- 새 모드 2 `shadow procs`: 개발 중에 실행한 프로세스(포트 없는 것 포함)를 작업 단위로 — 상태(정지됨·고아 등), 시작한 곳, 프로젝트, CPU·메모리·포트. `procs kill <PID>`(SIGTERM+SIGCONT).
+- 모드 번호·TUI 탭 순서 변경: 1 패키지 · 2 프로세스 · 3 포트 · 4 모델 (사용자 요청). `shadow tui procs`, 도움말 순서도 동일.
+- 포트 분류 보강: `~/.lmstudio/`, `~/Library/Application Support/` 아래 런타임은 앱 도구로 분류.
+- 보고서: `report/2026-12-01-procs.md`
+
 ## v0.05 — 2026-12-01 (커밋 예정)
 - Phase 5(배포) 로컬 준비 완료: 모듈 경로를 `github.com/2shoneycom/myShadowAssassin`로 변경, MIT LICENSE, README.
 - GoReleaser 설정(유니버설 바이너리, Homebrew cask `myshadowassassin`, quarantine 제거 install_steps), GitHub Actions(ci, release).

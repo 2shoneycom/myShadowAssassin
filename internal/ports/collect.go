@@ -1,4 +1,4 @@
-// Package ports implements mode 2: listening TCP ports I started while developing.
+// Package ports implements mode 3: listening TCP ports I started while developing.
 package ports
 
 import (
@@ -224,4 +224,20 @@ func contains(xs []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// ListeningByPID returns the listening TCP ports of each process (one lsof call).
+func ListeningByPID() map[int][]int {
+	raw, _ := exec.Command("lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn").Output()
+	res := map[int][]int{}
+	for _, s := range parseLsofListen(raw) {
+		dup := false
+		for _, p := range res[s.pid] {
+			dup = dup || p == s.port
+		}
+		if !dup {
+			res[s.pid] = append(res[s.pid], s.port)
+		}
+	}
+	return res
 }

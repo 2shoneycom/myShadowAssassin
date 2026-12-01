@@ -51,6 +51,9 @@ release:
   github:
     owner: 2shoneycom
     name: myShadowAssassin
+  # Re-running a failed release (e.g. after fixing the tap) must not fail on
+  # assets the previous attempt already uploaded.
+  replace_existing_artifacts: true
 
 homebrew_casks:
   - name: myshadowassassin # `brew install 2shoneycom/tap/myshadowassassin`; the command is `shadow`

@@ -13,27 +13,33 @@ import (
 	"github.com/2shoneycom/myShadowAssassin/internal/models"
 	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/procs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
 
 type tab int
 
+// Tab order is fixed: 1 packages · 2 processes · 3 ports · 4 models.
 const (
-	tabPorts tab = iota
+	tabPkgs tab = iota
+	tabProcs
+	tabPorts
 	tabModels
-	tabPkgs
+	numTabs
 )
 
-var tabNames = []string{"1 포트", "2 모델", "3 패키지"}
+var tabNames = []string{"1 패키지", "2 프로세스", "3 포트", "4 모델"}
 
-// Run starts the TUI on the given tab ("ports", "models", "pkg").
+// Run starts the TUI on the given tab ("pkg", "procs", "ports", "models").
 func Run(start string) error {
 	m := newModel()
 	switch start {
+	case "procs", "proc", "process", "ps":
+		m.tab = tabProcs
+	case "ports", "port", "p":
+		m.tab = tabPorts
 	case "models", "model", "m":
 		m.tab = tabModels
-	case "pkg", "pkgs":
-		m.tab = tabPkgs
 	}
 	_, err := tea.NewProgram(m).Run()
 	return err
@@ -43,6 +49,13 @@ type model struct {
 	tab           tab
 	width, height int
 	spin          int
+
+	// processes
+	procData  []procs.Job
+	procAll   bool
+	procList  list
+	procsBusy bool
+	procErr   error
 
 	// ports
 	portData   []ports.Listener
@@ -79,7 +92,8 @@ type model struct {
 }
 
 func newModel() *model {
-	m := &model{portsBusy: true, modelsBusy: true, pkgsBusy: true}
+	m := &model{portsBusy: true, modelsBusy: true, pkgsBusy: true, procsBusy: true}
+	m.procList = list{cols: procCols, sorts: []sortOpt{byUptime(), byCPU(), bySize(), byCell("프로젝트", 3)}}
 	m.portList = list{cols: portCols, sorts: []sortOpt{byPort(), bySize(), byCell("프로젝트", 3)}}
 	m.runList = list{cols: runCols, sorts: []sortOpt{bySize(), byCell("런타임", 0)}}
 	m.diskList = list{cols: diskCols, sorts: []sortOpt{bySize(), byCell("소스", 0), byCell("이름", 1)}}
@@ -95,12 +109,14 @@ func tick() tea.Cmd {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(loadPorts, loadModels, loadPkgs(false), tick())
+	return tea.Batch(loadPkgs(false), loadProcs(false), loadPorts, loadModels, tick())
 }
 
 // current returns the list shown on the active tab.
 func (m *model) current() *list {
 	switch m.tab {
+	case tabProcs:
+		return &m.procList
 	case tabPorts:
 		return &m.portList
 	case tabModels:
@@ -118,6 +134,8 @@ func (m *model) current() *list {
 
 func (m *model) busy() bool {
 	switch m.tab {
+	case tabProcs:
+		return m.procsBusy
 	case tabPorts:
 		return m.portsBusy
 	case tabModels:
@@ -138,6 +156,9 @@ func (m *model) listHeight() int {
 
 func (m *model) reload(t tab, hard bool) tea.Cmd {
 	switch t {
+	case tabProcs:
+		m.procsBusy = true
+		return loadProcs(m.procAll)
 	case tabPorts:
 		m.portsBusy = true
 		return loadPorts
@@ -164,9 +185,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tickMsg:
 		m.spin++
-		if m.portsBusy || m.modelsBusy || m.pkgsBusy || m.running != nil {
+		if m.portsBusy || m.modelsBusy || m.pkgsBusy || m.procsBusy || m.running != nil {
 			return m, tick()
 		}
+		return m, nil
+
+	case procsLoaded:
+		m.procsBusy = false
+		m.procData, m.procErr = msg.jobs, msg.err
+		m.procList.setRows(procRows(m.procData))
 		return m, nil
 
 	case portsLoaded:
@@ -277,15 +304,17 @@ func (m *model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.showHelp = !m.showHelp
 	case "1":
-		m.tab = tabPorts
-	case "2":
-		m.tab = tabModels
-	case "3":
 		m.tab = tabPkgs
+	case "2":
+		m.tab = tabProcs
+	case "3":
+		m.tab = tabPorts
+	case "4":
+		m.tab = tabModels
 	case "tab", "right", "l":
-		m.tab = (m.tab + 1) % 3
+		m.tab = (m.tab + 1) % numTabs
 	case "shift+tab", "left", "h":
-		m.tab = (m.tab + 2) % 3
+		m.tab = (m.tab + numTabs - 1) % numTabs
 	case "up", "k":
 		l.move(-1, h)
 	case "down", "j":
@@ -332,6 +361,17 @@ func (m *model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 func (m *model) onTabKey(key string) (tea.Model, tea.Cmd) {
 	sel := m.current().selected()
 	switch m.tab {
+	case tabProcs:
+		switch key {
+		case "a":
+			m.procAll = !m.procAll
+			m.setStatus("불러오는 중…", false)
+			return m, tea.Batch(m.reload(tabProcs, false), tick())
+		case "x", "X":
+			if j, ok := selData[procRow](sel); ok {
+				m.confirm = killJobAction(j.j, key == "X")
+			}
+		}
 	case tabPorts:
 		switch key {
 		case "a":
@@ -493,6 +533,21 @@ func (m *model) context() string {
 	l := m.current()
 	parts := []string{}
 	switch m.tab {
+	case tabProcs:
+		if m.procAll {
+			parts = append(parts, "에디터 도구 등 포함 (a)")
+		} else {
+			parts = append(parts, "개발 중에 실행한 프로세스 (a: 전체)")
+		}
+		stopped := 0
+		for _, j := range m.procData {
+			if j.State == procs.StateStopped || j.State == procs.StateOrphan {
+				stopped++
+			}
+		}
+		if stopped > 0 {
+			parts = append(parts, fmt.Sprintf("정지됨/고아 %d개", stopped))
+		}
 	case tabPorts:
 		if m.portAll {
 			parts = append(parts, "전체 포트")
@@ -536,12 +591,19 @@ func (m *model) loadingText() string {
 		return "패키지·캐시 용량 측정 중… (첫 실행은 10초 정도 걸릴 수 있음)"
 	case tabModels:
 		return "모델 찾는 중…"
+	case tabProcs:
+		return "프로세스 확인 중…"
 	}
 	return "포트 확인 중…"
 }
 
 func (m *model) emptyText() string {
 	switch m.tab {
+	case tabProcs:
+		if m.procErr != nil {
+			return "오류: " + m.procErr.Error()
+		}
+		return "실행 중인 개발 프로세스가 없습니다 (a: 전체 보기)"
 	case tabPorts:
 		if m.portErr != nil {
 			return "오류: " + m.portErr.Error()
@@ -561,6 +623,20 @@ func (m *model) detail(r *row) string {
 	lines := make([]string, 3)
 	if r != nil {
 		switch d := r.data.(type) {
+		case procRow:
+			j := d.j
+			root := j.Members[0]
+			lines[0] = "명령: " + root.Args
+			lines[1] = "경로: " + ui.TildePath(root.Cwd)
+			if len(j.Members) > 1 {
+				var kids []string
+				for _, k := range j.Members[1:] {
+					kids = append(kids, fmt.Sprintf("%d %s", k.PID, k.Command))
+				}
+				lines[2] = "하위: " + strings.Join(kids, " · ")
+			} else if j.State == procs.StateStopped {
+				lines[2] = "Ctrl+Z로 정지된 상태 — 터미널에서 fg 로 재개하거나 x 로 종료"
+			}
 		case portRow:
 			l := d.l
 			if l.Proc != nil {
@@ -620,8 +696,10 @@ func (m *model) detail(r *row) string {
 }
 
 func (m *model) keyHelp() string {
-	common := "↑↓ 이동 · / 필터 · s 정렬 · r 새로고침 · 1-3 탭 · ? 도움말 · q 종료"
+	common := "↑↓ 이동 · / 필터 · s 정렬 · r 새로고침 · 1-4 탭 · ? 도움말 · q 종료"
 	switch m.tab {
+	case tabProcs:
+		return "x 종료 · X 강제 · a 전체 · " + common
 	case tabPorts:
 		return "x 종료 · X 강제 · a 전체 · " + common
 	case tabModels:
@@ -644,14 +722,15 @@ func (m *model) confirmBox() string {
 func helpBox() string {
 	text := `공통
   ↑↓ / j k     이동          PgUp PgDn   한 페이지
-  1 2 3 / Tab  탭 전환       /           필터 (여러 단어 = 모두 포함)
+  1-4 / Tab    탭 전환       /           필터 (여러 단어 = 모두 포함)
   s            정렬 바꾸기   r           새로고침
   q            종료          ?           이 도움말
 
-포트            x 종료(SIGTERM) · X 강제(SIGKILL) · a 시스템/앱 포함
-모델            x 언로드/종료 · v 실행 중 ↔ 디스크
-패키지          Enter 매니저 열기 · Esc 뒤로 · f 전체 목록
+1 패키지        Enter 매니저 열기 · Esc 뒤로 · f 전체 목록
                 x 선택 항목 삭제 · c 캐시 정리 · R 크기 재측정
+2 프로세스      x 작업 종료(하위 포함) · X 강제 · a 에디터 도구 등 포함
+3 포트          x 종료(SIGTERM) · X 강제(SIGKILL) · a 시스템/앱 포함
+4 모델          x 언로드/종료 · v 실행 중 ↔ 디스크
 
 삭제·종료는 항상 확인 창을 거치며, 선택한 행 하나에만 적용됩니다.`
 	return stBox.Render(text)

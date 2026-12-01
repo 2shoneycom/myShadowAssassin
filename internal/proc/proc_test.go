@@ -43,3 +43,31 @@ func TestLookupSelf(t *testing.T) {
 		t.Error("nonexistent pid should be omitted")
 	}
 }
+
+func TestParseUserPSLine(t *testing.T) {
+	info, ok := parseUserPSLine("69068 69060   0.0    480 05-21:25:33 T    ttys012  /Users/me/proj/.venv/bin/python")
+	if !ok || info.PID != 69068 || info.PPID != 69060 || info.Stat != "T" || info.TTY != "ttys012" ||
+		info.Exe != "/Users/me/proj/.venv/bin/python" || info.RSS != 480*1024 {
+		t.Errorf("got %+v ok=%v", info, ok)
+	}
+	info, ok = parseUserPSLine("  604     1  12.5  90000    01:02 S    ??       /Applications/Visual Studio Code.app/Contents/MacOS/Code")
+	if !ok || info.CPU != 12.5 || info.TTY != "??" || info.Exe != "/Applications/Visual Studio Code.app/Contents/MacOS/Code" {
+		t.Errorf("got %+v ok=%v", info, ok)
+	}
+}
+
+func TestListUserSelf(t *testing.T) {
+	list, err := ListUser(os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range list {
+		if p.PID == os.Getpid() {
+			if p.Args == "" || p.Cwd == "" || p.Stat == "" {
+				t.Errorf("self incomplete: %+v", p)
+			}
+			return
+		}
+	}
+	t.Error("own process not listed")
+}

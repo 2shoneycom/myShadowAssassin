@@ -2,9 +2,10 @@
 
 개발하는 Mac에 **보이지 않게 쌓이고 돌아가는 것들**을 한 화면에서 보고 정리하는 CLI/TUI.
 
-- **패키지** — npm·pip·brew·Xcode·Docker… 가 설치하고 쌓아둔 모든 것과 **용량**
-- **포트** — 개발하다 내가 띄운 서버만 골라서, 어느 프로젝트인지까지
-- **모델** — ollama인지 llama.cpp인지 LM Studio인지, 지금 메모리에 올라간 로컬 AI 모델과 디스크의 모델 파일
+1. **패키지** — npm·pip·brew·Xcode·Docker… 가 설치하고 쌓아둔 모든 것과 **용량**
+2. **프로세스** — `python main.py`, `npm run dev`, Ctrl+Z로 멈춰둔 것까지, 개발하다 내가 실행해 둔 프로세스
+3. **포트** — 개발하다 내가 띄운 서버만 골라서, 어느 프로젝트인지까지
+4. **모델** — ollama인지 llama.cpp인지 LM Studio인지, 지금 메모리에 올라간 로컬 AI 모델과 디스크의 모델 파일
 
 > macOS 전용 (Apple Silicon · Intel)
 
@@ -35,8 +36,23 @@ Go 1.27 이상 필요.
 shadow
 ```
 
-`1` 포트 · `2` 모델 · `3` 패키지 탭. `/` 필터, `s` 정렬, `x` 종료/삭제, `?` 도움말, `q` 종료.
+`1` 패키지 · `2` 프로세스 · `3` 포트 · `4` 모델 탭. `/` 필터, `s` 정렬, `x` 종료/삭제, `?` 도움말, `q` 종료.
 삭제·종료는 **선택한 항목 하나**에만, 항상 확인 창을 거칩니다.
+
+### 프로세스 — 개발하다 실행해 둔 것
+
+```sh
+shadow procs              # 셸·에디터·시스템 유틸리티는 제외 (--all 로 에디터 도구 등 포함)
+shadow procs --tree       # 작업의 하위 프로세스까지
+shadow procs kill 69060   # 작업 PID → 하위 포함 종료, 하위 PID → 그것만 (-f 강제)
+```
+```
+PID    STATE   FROM     PROJECT      COMMAND                  CPU   MEM    UPTIME  PORTS
+69060  정지됨  VS Code  AI_Streamer  uv run hezzi-chat  (+1)  0.0%  944KB  5d21h
+```
+- 상태: 실행(터미널) · 백그라운드(`&`) · **정지됨**(Ctrl+Z) · 터미널 없음 · **고아**(부모 종료)
+- 어디서 시작했는지(VS Code, Terminal, iTerm2, tmux, Claude Code…)와 프로젝트, 열어둔 포트까지 보여줍니다.
+- `npm run dev → node vite`처럼 부모·자식을 한 줄로 묶습니다.
 
 ### 포트 — 내가 띄운 서버
 

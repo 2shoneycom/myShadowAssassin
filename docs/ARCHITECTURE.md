@@ -19,10 +19,11 @@
 ```
 cmd/shadow/        CLI 진입점, 서브커맨드 분기
 internal/proc/     ps/lsof 기반 프로세스 정보(실행파일, 인자, cwd, RSS, 실행시간)
-internal/ports/    모드 2: LISTEN 소켓 수집, 분류, docker 매핑, 종료
+internal/ports/    모드 3: LISTEN 소켓 수집, 분류, docker 매핑, 종료
 internal/du/       병렬 디스크 용량 스캐너 (하드링크 중복 제거, 마운트 미횡단)
 internal/pkgs/     모드 1: 생태계별 수집기(node/python/brew/langs/xcode/docker/projects), 크기 캐시, 삭제
-internal/models/   모드 3: 실행 중 모델 감지(running.go), 디스크 모델 스캔·중복(disk.go), 언로드(stop.go)
+internal/procs/    모드 2: 내가 실행한 개발 프로세스 — 분류, 작업 묶기, 상태·실행 출처, 종료
+internal/models/   모드 4: 실행 중 모델 감지(running.go), 디스크 모델 스캔·중복(disk.go), 언로드(stop.go)
 internal/tui/      대화형 화면 (Bubble Tea): 탭·목록(table.go)·행/액션(views.go)·스타일
 internal/ui/       표 렌더링(동아시아 문자 폭 처리), 색상, 사람이 읽는 포맷(용량·시간)
 docs/              프로젝트 문서
@@ -40,9 +41,9 @@ report/            작업 보고서
 - `ps -o pid=,ppid=,rss=,etime=,comm=` / `ps -o pid=,args=` : 프로세스 정보. 여러 PID를 한 번에 조회.
 - `lsof -a -d cwd -p <pids> -Fpn` : 작업 디렉터리.
 - `docker ps --format '{{json .}}'` : 컨테이너 포트 매핑. docker가 없거나 데몬이 꺼져 있으면 조용히 생략.
-- 메모리 정밀 측정(`phys_footprint`)이 필요해지면(모드 3) 그때 cgo/libproc 도입을 재검토.
+- 메모리 정밀 측정(`phys_footprint`)이 필요해지면(모드 4) 그때 cgo/libproc 도입을 재검토.
 
-### D3. 모드 2 "내가 띄운 것" 분류 규칙 (`internal/ports/classify.go`)
+### D3. 모드 3(포트) "내가 띄운 것" 분류 규칙 (`internal/ports/classify.go`)
 실행 파일 경로(exe), 인자, cwd로 다음 순서대로 판정한다. 처음 맞는 규칙이 이긴다.
 
 | 순서 | Kind | 조건 | 기본 표시 |
@@ -72,7 +73,7 @@ report/            작업 보고서
 - 항상 대상을 보여주고 확인 프롬프트를 거친다 (`-y`로 생략).
 - 좀비(종료됐지만 부모가 아직 수거 안 함) 상태는 종료된 것으로 본다 — `kill(pid,0)`은 좀비에도 성공하므로 `ps stat`으로 확인.
 
-### D5. 모드 3 실행 중 모델 감지
+### D5. 모드 4 실행 중 모델 감지
 세 가지 신호를 합친다.
 1. **명령줄**: `ps -axo args` 전체를 한 번 읽어 `llama-*`, `ollama runner`, `mlx_lm`/`mlx_vlm`, `vllm`/`sglang` 패턴을 인식하고 `-m/--model`, `-hf`, `--port`, `-c` 인자를 추출한다.
    - Ollama는 내부적으로 `Ollama.app/.../llama-server --model ~/.ollama/models/blobs/sha256-…`를 띄운다. 실행 파일 경로나 모델 경로가 Ollama 쪽이면 llama.cpp가 아니라 `ollama`로 분류하고, blob digest를 manifest와 대조해 `qwen3:1.7b` 같은 이름으로 바꾼다.
@@ -135,6 +136,7 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
   - `docker image rm -f`는 쓰지 않는다 — 태그만 떼고 컨테이너가 깨진 채 남는다.
 
 ### D14. TUI (`shadow` 단독 실행)
+- 탭 순서 고정: **1 패키지 · 2 프로세스 · 3 포트 · 4 모델** (사용자 지정). 기본으로 1번 탭이 열린다.
 - stdin·stdout이 모두 터미널이면 TUI, 아니면(파이프) 기존 `ports` 텍스트 출력 — 스크립트 호환.
 - 탭 3개(포트/모델/패키지)의 데이터는 시작 시 동시에 비동기 로드. 패키지 탭은 D12 크기 캐시 덕에 약 4초, `R`로 캐시 무시 재측정.
 - 표는 Bubbles table 대신 직접 구현(`internal/tui/table.go`): 한글 폭 처리(`ui.Width`)를 그대로 쓰고, 필터(여러 단어 AND)·정렬 순환·새로고침 후 커서 유지(행 데이터의 key)가 필요해서.
@@ -152,4 +154,21 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
   - 검증: 로컬 임시 tap에 `file://` cask를 만들어 실제 설치 → 다운로드 파일은 quarantined, postflight 단계 파싱·샌드박스 실행 확인, 설치된 바이너리에 quarantine 없음, `shadow version` 동작. 검증 후 언인스톨·untap.
 - 버전 주입: `-ldflags -X main.version/commit/date`. ldflags 없이 `go build` 하면 Go가 넣는 VCS 정보(`debug.ReadBuildInfo`)로 대체.
 - 비밀: tap 저장소 쓰기용 fine-grained PAT를 `HOMEBREW_TAP_GITHUB_TOKEN` 시크릿으로. 릴리스 자체는 기본 `GITHUB_TOKEN`(contents: write).
+- tap 저장소는 **최소 1개 커밋(README 등)이 있어야** 한다 — 완전히 빈 저장소에는 goreleaser가 cask를 커밋하지 못한다(v0.5.0 첫 릴리스 실패 원인으로 추정).
+- `release.replace_existing_artifacts: true`: 앞 단계(릴리스 업로드)는 성공하고 뒤 단계(tap)에서 실패한 릴리스를 재실행하면, 이미 올라간 파일 때문에 `422 already_exists`로 실패하던 문제 방지.
+- 액션은 Node 24 기반 메이저(checkout@v7, setup-go@v7, goreleaser-action@v7) — Node 20 런타임 deprecated 경고 해소.
 - 미적용: Apple 코드서명·공증(Developer ID 필요) — 현재는 quarantine 제거로 대응.
+
+### D16. 모드 2 — 개발 프로세스 (`internal/procs`)
+- 수집: `ps -U <uid>`(pid, ppid, %cpu, rss, etime, stat, tty, comm) + `ps -o args` + `lsof -a -d cwd -u <uid>` — 내 프로세스 전체를 명령 3번으로. 열린 포트는 `ports.ListeningByPID()`.
+- 포함 기준: `ports.Classify`가 dev/service로 보는 것(런타임, 서비스, 홈 아래 실행 파일/작업 디렉터리). 그 위에 제외 규칙:
+  - 셸(zsh, bash…), 대화형 도구(vim, less, top, tmux, ssh, git…), AI 에이전트 CLI(claude, codex…), shadow 자신과 그 자식, 좀비.
+  - 앱 번들 안의 런타임(`*.app/Contents/…/python`) — 앱의 일부.
+  - `/usr/bin`, `/bin`의 일상 유틸리티(grep, head, sort…) — 파이프라인 잡음. 단 make, cc/gcc/clang, swift, xcodebuild, python3, ruby, java 등 개발 도구는 포함. ps가 실행 파일을 이름만으로 보고하는 경우(`head`)도 있어 `/usr/bin`, `/bin`에 같은 이름이 있는지 확인.
+  - `--all`: 에디터 확장 도구(language server 등)와 분류되지 않은 사용자 프로세스까지.
+- 작업 묶기: 각 개발 프로세스를 가장 가까운 개발 조상에 연결. 사이의 래퍼(`sh -c …`, env, nohup)는 건너뛴다. 대화형 셸(-c 없음)은 래퍼가 아니라 경계 → 사용자가 셸에서 친 명령이 작업의 루트가 된다. CPU·메모리·포트는 작업 합계.
+- 상태(루트 기준): `T` → 정지됨(Ctrl+Z), TTY 없음 → 터미널 없음(부모가 launchd면 고아), `+` → 실행(포그라운드), 그 외 → 백그라운드(`&`).
+- 시작한 곳: 부모를 거슬러 올라가며 처음 알아보는 것 — Claude Code(`claude` 바이너리), tmux, VS Code/Cursor/iTerm2/Terminal/Warp/Ghostty/JetBrains…, 그 외 `.app` 이름. 바로 위가 launchd면 "launchd".
+- 정렬: 오래된 순(오래 떠 있는 잊힌 프로세스가 주 관심사).
+- 종료: **PID로만** 지정(이름 매칭 없음, D8 원칙). 작업 루트 PID → 작업 전체, 하위 PID → 그 프로세스만. 모든 대상에 SIGTERM + **SIGCONT**(정지된 프로세스는 재개돼야 SIGTERM을 처리함) → 3초 대기 → `-f`면 남은 것 SIGKILL. 좀비는 종료로 판정.
+- 실측(이 머신): VS Code 터미널에서 5일 전 Ctrl+Z로 정지된 `uv run hezzi-chat`(AI_Streamer, 자식 python 1개)을 찾아냄.

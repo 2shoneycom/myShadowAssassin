@@ -53,3 +53,16 @@
 - Apple 코드서명·공증 없음 → quarantine 속성 제거로 대응. Apple이 이 방식을 막으면 서명이 필요(Developer ID, 연 $99).
 - `go install` 경로는 채널로 고르지 않았지만, 모듈 경로를 맞춰 두어 `go install github.com/2shoneycom/myShadowAssassin/cmd/shadow@latest` 도 동작할 것(공개 후 확인 필요).
 - 첫 실제 릴리스는 아직 — CI 환경(macos-latest)에서 처음 돌 때 확인 필요.
+
+## 추가: 첫 릴리스(v0.5.0) 실패 분석
+공개 GitHub API로 확인(조회만):
+- 릴리스 `v0.5.0`: 08:19 생성, 자산 2개(tar.gz 7.3MB, checksums.txt) 08:29 업로드됨.
+- `release` 워크플로 run 46607282541: attempt 1 실패 → attempt 2(재실행) 실패.
+- attempt 2 오류: `422 Validation Failed … already_exists` — attempt 1이 이미 올린 파일을 다시 올리려 함.
+- `2shoneycom/homebrew-tap`: "This repository is empty." (커밋 0개) → attempt 1은 업로드 다음 단계인 tap 갱신에서 실패한 것으로 추정 (attempt 1 로그는 인증이 필요해 직접 확인 못 함).
+
+조치:
+- [x] `release.replace_existing_artifacts: true` — 이후 재실행은 기존 자산을 덮어씀
+- [x] 액션 메이저 업그레이드 (Node 20 deprecated 경고)
+- [ ] (사용자) tap 저장소에 README로 첫 커밋 만들기
+- [ ] (사용자) v0.5.0 재시도 — 아래 절차

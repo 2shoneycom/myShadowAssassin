@@ -31,6 +31,8 @@ func TestClassify(t *testing.T) {
 		{"/usr/libexec/rapportd", "/", KindSystem},
 		{"/opt/homebrew/opt/syncthing/bin/syncthing", "/", KindOther},
 		{"/opt/homebrew/bin/something", "/Users/me/Library/Containers/x", KindOther},
+		{"/Users/me/.lmstudio/.internal/utils/node", "/", KindTool},
+		{"/Users/me/Library/Application Support/Claude/node", "/", KindTool},
 	}
 	for _, c := range cases {
 		if got := Classify(c.exe, c.cwd, home); got != c.want {

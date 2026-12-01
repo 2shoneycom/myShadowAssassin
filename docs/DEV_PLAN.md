@@ -2,11 +2,13 @@
 
 상태 표기: ✅ 완료 · 🔄 진행 중 · ⏳ 예정
 
+모드 번호(= TUI 탭 순서): 1 패키지 · 2 프로세스 · 3 포트 · 4 모델. Phase 번호는 개발한 순서.
+
 ## Phase 0 — 기반 ✅
 - ✅ 문서 정리 (PRD, ARCHITECTURE, DEV_PLAN)
 - ✅ Go 모듈, `cmd/shadow` 진입점, Makefile
 
-## Phase 1 — 모드 2: `shadow ports` ✅
+## Phase 1 — 모드 3: `shadow ports` ✅
 1. ✅ `lsof`로 LISTEN 소켓 수집 (IPv4/IPv6 중복 합치기)
 2. ✅ `ps`/`lsof cwd`로 프로세스 정보 보강
 3. ✅ "내가 띄운 것" 분류 규칙 (ARCHITECTURE D3)
@@ -14,7 +16,7 @@
 5. ✅ 표 출력 / `--json` / `--all`
 6. ✅ `shadow ports kill <port>` (`--pid`, `--force`, `-y`)
 
-## Phase 2 — 모드 3: `shadow models` ✅
+## Phase 2 — 모드 4: `shadow models` ✅
 1. ✅ Ollama: `/api/ps`(실행 중) + manifests 직접 파싱(설치됨, 서버 꺼져 있어도 동작)
 2. ✅ llama.cpp: `llama-*` 프로세스의 `-m`/`-hf` 인자에서 모델 추출, Ollama 내부 러너와 구분
 3. ✅ LM Studio: 디스크(`downloadsFolder`) 스캔, 실행 중이면 `lms ps --json` (앱이 꺼져 있으면 호출 안 함)
@@ -55,3 +57,11 @@
 - ⏳ (사용자) GitHub 저장소 생성·푸시, `homebrew-tap` 저장소 생성, PAT 시크릿 등록, 첫 태그 `v0.5.0` 푸시 — 절차는 `report/2026-12-01-phase5-release.md`
 - ⏳ 첫 릴리스 후: 실제 `brew install 2shoneycom/tap/myshadowassassin` 확인
 - ⏳ 후속: Apple 코드서명·공증 (Developer ID 필요)
+
+## Phase 6 — 모드 2: `shadow procs` ✅
+1. ✅ 내 프로세스 전체 수집 (`proc.ListUser`: 상태·TTY·CPU·작업 디렉터리)
+2. ✅ 개발 프로세스 분류 (셸·에디터·git·에이전트 CLI·앱 내부 런타임·시스템 유틸리티 제외, `--all`)
+3. ✅ 작업 묶기(래퍼 `sh -c` 통과), 상태(실행·백그라운드·정지됨·터미널 없음·고아), 시작한 곳, 프로젝트, 열린 포트
+4. ✅ `shadow procs [--tree] [--all] [--json]`, `shadow procs kill <PID>` (SIGTERM+SIGCONT, `-f`)
+5. ✅ TUI 2번 탭, 탭 순서 변경(1 패키지 · 2 프로세스 · 3 포트 · 4 모델)
+- ⏳ 후속: 정지된 작업 재개(`fg` 대신 SIGCONT로 백그라운드 재개) 지원 여부 검토

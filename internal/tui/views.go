@@ -13,6 +13,7 @@ import (
 	"github.com/2shoneycom/myShadowAssassin/internal/models"
 	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/procs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ui"
 )
 
@@ -26,6 +27,10 @@ func (r portRow) key() string {
 	}
 	return fmt.Sprintf("p:%d:%d", r.l.PID, r.l.Port)
 }
+
+type procRow struct{ j procs.Job }
+
+func (r procRow) key() string { return fmt.Sprintf("j:%d", r.j.PID) }
 
 type runRow struct{ r models.Running }
 
@@ -48,6 +53,18 @@ func (r itemRow) key() string { return "i:" + r.it.ID }
 type portsLoaded struct {
 	list []ports.Listener
 	err  error
+}
+
+type procsLoaded struct {
+	jobs []procs.Job
+	err  error
+}
+
+func loadProcs(all bool) tea.Cmd {
+	return func() tea.Msg {
+		jobs, err := procs.Collect(procs.Options{All: all})
+		return procsLoaded{jobs, err}
+	}
 }
 
 type modelsLoaded struct {
@@ -120,6 +137,41 @@ func portRows(list []ports.Listener, all bool) (rows []row, hidden int) {
 		})
 	}
 	return rows, hidden
+}
+
+var procCols = []column{{title: "PID", right: true}, {title: "STATE"}, {title: "FROM", max: 12}, {title: "PROJECT", max: 28},
+	{title: "CPU", right: true}, {title: "MEM", right: true}, {title: "UPTIME", right: true}, {title: "PORTS", max: 16}, {title: "COMMAND", flex: true}}
+
+func procRows(jobs []procs.Job) []row {
+	var rows []row
+	for _, j := range jobs {
+		project := j.Project
+		if project == "" {
+			project = "-"
+		}
+		cmd := j.Command
+		if n := len(j.Members) - 1; n > 0 {
+			cmd += fmt.Sprintf("  (+%d)", n)
+		}
+		var ps []string
+		for _, p := range j.Ports {
+			ps = append(ps, ":"+strconv.Itoa(p))
+		}
+		st := stGreen
+		switch j.State {
+		case procs.StateStopped, procs.StateOrphan:
+			st = stRed
+		case procs.StateNoTTY, procs.StateBG:
+			st = stYellow
+		}
+		rows = append(rows, row{
+			cells: []string{strconv.Itoa(j.PID), procs.StateLabel(j.State), j.From, project,
+				fmt.Sprintf("%.1f%%", j.CPU), ui.Bytes(j.RSS), ui.Duration(j.Uptime), strings.Join(ps, " "), cmd},
+			styles: []lipgloss.Style{stAccent.Bold(true), st, stDim, stPlain, stDim, stDim, stDim, stAccent, stPlain},
+			data:   procRow{j},
+		})
+	}
+	return rows
 }
 
 var runCols = []column{{title: "RUNTIME"}, {title: "MODEL", max: 48}, {title: "PID", right: true}, {title: "MEM", right: true},
@@ -247,8 +299,18 @@ func sizeOf(r row) int64 {
 		return max(d.r.RSS, d.r.VRAM)
 	case portRow:
 		return d.l.RSS
+	case procRow:
+		return d.j.RSS
 	}
 	return 0
+}
+
+func byUptime() sortOpt {
+	return sortOpt{"오래된 순", func(a, b row) bool { return a.data.(procRow).j.Uptime > b.data.(procRow).j.Uptime }}
+}
+
+func byCPU() sortOpt {
+	return sortOpt{"CPU", func(a, b row) bool { return a.data.(procRow).j.CPU > b.data.(procRow).j.CPU }}
 }
 
 func bySize() sortOpt {
@@ -317,6 +379,28 @@ func killAction(l ports.Listener, force bool) *pending {
 			return "", err
 		}
 		return fmt.Sprintf(":%d 종료됨", l.Port), nil
+	}}
+}
+
+func killJobAction(j procs.Job, force bool) *pending {
+	how := "SIGTERM"
+	if force {
+		how = "SIGTERM, 안 되면 SIGKILL"
+	}
+	lines := []string{fmt.Sprintf("pid %d  %s", j.PID, j.Command),
+		fmt.Sprintf("상태: %s · 시작: %s", procs.StateLabel(j.State), j.From)}
+	if j.Project != "" {
+		lines = append(lines, "프로젝트: "+j.Project)
+	}
+	for _, m := range j.Members[1:] {
+		lines = append(lines, fmt.Sprintf("  └ pid %d  %s", m.PID, m.Command))
+	}
+	lines = append(lines, fmt.Sprintf("→ 프로세스 %d개 종료 (%s)", len(j.Members), how))
+	return &pending{title: "프로세스 종료", lines: lines, after: tabProcs, run: func() (string, error) {
+		if err := procs.Stop(j, force, 3*time.Second); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("pid %d 종료 (프로세스 %d개)", j.PID, len(j.Members)), nil
 	}}
 }
 

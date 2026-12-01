@@ -38,6 +38,8 @@ var toolPathMarkers = []string{
 	"/.cursor-server/",
 	"/.windsurf/extensions/",
 	"/.antigravity/extensions/",
+	"/.lmstudio/",                   // LM Studio's bundled node workers
+	"/Library/Application Support/", // helper binaries apps keep under ~/Library
 }
 
 var serviceNames = map[string]bool{

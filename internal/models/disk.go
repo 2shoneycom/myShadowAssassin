@@ -1,4 +1,4 @@
-// Package models implements mode 3: local AI models — what is loaded in memory
+// Package models implements mode 4: local AI models — what is loaded in memory
 // right now, and what is sitting on disk.
 package models
 

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 
 	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
+	"github.com/2shoneycom/myShadowAssassin/internal/procs"
 )
 
 func press(m *model, keys ...string) tea.Cmd {
@@ -95,6 +97,7 @@ func TestConfirmCancelRunsNothing(t *testing.T) {
 func TestPortsHiddenToggle(t *testing.T) {
 	m := newModel()
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	press(m, "3") // ports tab
 	m.Update(portsLoaded{list: []ports.Listener{
 		{Port: 3000, PID: 10, Kind: ports.KindDev, Command: "node vite"},
 		{Port: 7000, PID: 11, Kind: ports.KindApp, Command: "ControlCenter"},
@@ -110,3 +113,43 @@ func TestPortsHiddenToggle(t *testing.T) {
 		t.Error("render should include the app row")
 	}
 }
+
+func TestTabOrderAndProcsTab(t *testing.T) {
+	m := newModel()
+	m.Update(tea.WindowSizeMsg{Width: 140, Height: 30})
+	if m.tab != tabPkgs {
+		t.Fatalf("default tab = %d, want packages", m.tab)
+	}
+	out := stripANSI(m.render())
+	i1, i2, i3, i4 := strings.Index(out, "1 패키지"), strings.Index(out, "2 프로세스"), strings.Index(out, "3 포트"), strings.Index(out, "4 모델")
+	if !(i1 >= 0 && i1 < i2 && i2 < i3 && i3 < i4) {
+		t.Errorf("tab order wrong: %d %d %d %d", i1, i2, i3, i4)
+	}
+
+	press(m, "2")
+	m.Update(procsLoaded{jobs: []procs.Job{{
+		PID: 69060, State: procs.StateStopped, From: "VS Code", Project: "AI_Streamer", Command: "uv run hezzi-chat",
+		Members: []procs.Member{{PID: 69060, Command: "uv run hezzi-chat", Args: "uv run hezzi-chat", Cwd: "/x"}, {PID: 69068, Depth: 1, Command: "python hezzi-chat"}},
+	}}})
+	out = stripANSI(m.render())
+	for _, want := range []string{"정지됨", "VS Code", "AI_Streamer", "uv run hezzi-chat  (+1)", "하위: 69068 python hezzi-chat"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("procs tab missing %q", want)
+		}
+	}
+	press(m, "x")
+	if m.confirm == nil || !strings.Contains(strings.Join(m.confirm.lines, "\n"), "프로세스 2개 종료") {
+		t.Errorf("kill confirm should list the whole job: %+v", m.confirm)
+	}
+	if cmd := press(m, "n"); cmd != nil || m.confirm != nil {
+		t.Error("n must cancel")
+	}
+	press(m, "tab")
+	if m.tab != tabPorts {
+		t.Errorf("tab after procs = %d, want ports", m.tab)
+	}
+}
+
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;:?]*[a-zA-Z]`)
+
+func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }

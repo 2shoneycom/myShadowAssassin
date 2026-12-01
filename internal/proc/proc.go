@@ -20,6 +20,10 @@ type Info struct {
 	Cwd     string        `json:"cwd"`
 	RSS     int64         `json:"rss_bytes"`
 	Elapsed time.Duration `json:"elapsed_ns"`
+	// Filled by ListUser only.
+	CPU  float64 `json:"cpu_percent,omitempty"` // ps %cpu (decaying average)
+	Stat string  `json:"stat,omitempty"`        // ps state flags: R S T Z, + = foreground
+	TTY  string  `json:"tty,omitempty"`         // "??" when there is no controlling terminal
 }
 
 // Lookup returns process details for the given PIDs. Missing PIDs are omitted.
@@ -232,4 +236,58 @@ func OpenFiles(uid int, keep func(path string) bool) map[int][]string {
 		}
 	}
 	return res
+}
+
+// ListUser returns every process of uid with state, terminal and CPU usage.
+// Exe is the full executable path (ps comm), Args the command line, Cwd the
+// working directory (one lsof call for all of them).
+func ListUser(uid int) ([]*Info, error) {
+	u := strconv.Itoa(uid)
+	raw, err := exec.Command("ps", "-ww", "-U", u, "-o", "pid=,ppid=,pcpu=,rss=,etime=,stat=,tty=,comm=").Output()
+	if err != nil && len(raw) == 0 {
+		return nil, err
+	}
+	byPID := map[int]*Info{}
+	var out []*Info
+	for _, line := range lines(raw) {
+		info, ok := parseUserPSLine(line)
+		if ok {
+			byPID[info.PID] = info
+			out = append(out, info)
+		}
+	}
+	raw, _ = exec.Command("ps", "-ww", "-U", u, "-o", "pid=,args=").Output()
+	for _, line := range lines(raw) {
+		f, rest := splitFields(line, 1)
+		if len(f) == 1 {
+			if pid, err := strconv.Atoi(f[0]); err == nil && byPID[pid] != nil {
+				byPID[pid].Args = rest
+			}
+		}
+	}
+	raw, _ = exec.Command("lsof", "-a", "-d", "cwd", "-u", u, "-Fpn").Output()
+	for pid, cwd := range parseLsofCwd(raw) {
+		if info := byPID[pid]; info != nil {
+			info.Cwd = cwd
+		}
+	}
+	return out, nil
+}
+
+// parseUserPSLine: "pid ppid %cpu rss etime stat tty comm…" (comm may contain spaces).
+func parseUserPSLine(line string) (*Info, bool) {
+	f, rest := splitFields(line, 7)
+	if len(f) < 7 {
+		return nil, false
+	}
+	pid, err1 := strconv.Atoi(f[0])
+	ppid, err2 := strconv.Atoi(f[1])
+	cpu, err3 := strconv.ParseFloat(f[2], 64)
+	rssKB, err4 := strconv.ParseInt(f[3], 10, 64)
+	el, err5 := ParseEtime(f[4])
+	if err1 != nil || err2 != nil || err3 != nil || err4 != nil || err5 != nil {
+		return nil, false
+	}
+	return &Info{PID: pid, PPID: ppid, CPU: cpu, RSS: rssKB * 1024, Elapsed: el,
+		Stat: f[5], TTY: f[6], Exe: rest}, true
 }

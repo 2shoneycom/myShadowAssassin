@@ -17,7 +17,7 @@
 
 ## 2. 목표
 
-하나의 CLI(`shadow`)로 아래 세 가지 모드를 제공한다. macOS(Apple Silicon) 우선.
+하나의 CLI(`shadow`)로 아래 네 가지 모드를 제공한다. macOS(Apple Silicon) 우선.
 
 ### 모드 1 — `shadow pkg` : 설치된 패키지 전체 + 용량
 - 패키지 매니저별(npm/pnpm/yarn 전역, pip/pipx/uv/conda, brew, cargo, go, gem, Xcode, Docker 등) 설치 목록을 **전부** 보여준다.
@@ -27,13 +27,20 @@
 - 매니저별 요약 → 매니저/생태계별 상세 → 전체 목록(`--flat`) 순으로 파고들 수 있다.
 - 캐시 일괄 정리(`shadow pkg clean`).
 
-### 모드 2 — `shadow ports` : 내가 띄운 서버·포트
+### 모드 2 — `shadow procs` : 개발 중에 내가 실행한 프로세스
+- 포트를 열지 않는 것까지 포함해, 개발하다 실행한 프로세스(`python main.py`, `npm run dev`, `gcc …`, `cargo build`, 백그라운드 `&`, Ctrl+Z로 멈춘 것)를 보여준다.
+- 셸·에디터·git·에이전트 CLI·앱 내부 런타임·시스템 유틸리티(grep, head…)는 제외 (`--all`로 에디터 도구 등 포함).
+- 부모-자식을 작업 단위로 묶는다 (`npm run dev` → `node vite`, `uv run x` → `python x`).
+- 상태(실행·백그라운드·정지됨·터미널 없음·고아), 시작한 곳(VS Code·Terminal·iTerm·tmux·Claude Code…), 프로젝트, CPU·메모리·실행 시간·열린 포트.
+- PID로 작업(하위 포함) 또는 개별 프로세스를 종료한다.
+
+### 모드 3 — `shadow ports` : 내가 띄운 서버·포트
 - LISTEN 중인 TCP 포트 중 **개발 중에 내가 띄운 것**만 기본으로 보여준다 (시스템·일반 앱·에디터 헬퍼는 숨김, `--all`로 전부 보기).
 - 포트, PID, 프로젝트(작업 디렉터리/git 루트), 실행 명령 요약, 실행 시간, 메모리를 보여준다.
 - Docker 컨테이너가 공개한 포트는 컨테이너 이름·이미지로 보여준다.
 - 포트/PID 지정으로 종료(kill / docker stop)할 수 있다.
 
-### 모드 3 — `shadow models` : 로컬 AI 모델 현황
+### 모드 4 — `shadow models` : 로컬 AI 모델 현황
 - 지금 메모리에 올라가 실행 중인 모델: Ollama, llama.cpp, LM Studio, MLX 등 런타임별로.
 - 디스크에 받아둔 모델 파일(GGUF/safetensors 등)과 용량, 중복 다운로드.
 - 모델을 어느 프로젝트가 띄웠는지(실행 디렉터리) 표시.
@@ -42,7 +49,7 @@
 ## 3. 공통 요구사항
 - 사람이 읽기 좋은 표 출력 + `--json` 출력.
 - 읽기 동작은 부작용 없음. 삭제·종료는 확인 프롬프트(또는 `-y`)를 거친다.
-- 세 모드를 탭으로 묶은 TUI(`shadow` 단독 실행) 제공: 필터·정렬, 선택한 항목에 대해 확인 후 종료/언로드/삭제.
+- 네 모드를 탭으로 묶은 TUI(`shadow` 단독 실행, 탭 순서 1 패키지 · 2 프로세스 · 3 포트 · 4 모델) 제공: 필터·정렬, 선택한 항목에 대해 확인 후 종료/언로드/삭제.
 
 ## 4. 비목표 (현재)
 - Linux/Windows 지원 (구조는 막지 않되 우선 구현하지 않음).
