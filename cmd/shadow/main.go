@@ -16,14 +16,17 @@ import (
 
 	"myshadowassassin/internal/ports"
 	"myshadowassassin/internal/proc"
+	"myshadowassassin/internal/tui"
 	"myshadowassassin/internal/ui"
 )
 
-const version = "0.03"
+const version = "0.04"
 
 const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니다.
 
 사용법:
+  shadow                                 대화형 화면 (포트 · 모델 · 패키지 탭) — 터미널에서 실행 시
+  shadow tui [ports|models|pkg]          대화형 화면을 해당 탭으로 열기
   shadow ports [--all] [--json]          내가 띄운 서버·포트 목록
   shadow ports kill <port>... [flags]    포트를 점유한 프로세스/컨테이너 종료
         --pid      인자를 포트가 아닌 PID로 해석
@@ -58,9 +61,18 @@ func main() {
 
 func run(args []string, out io.Writer, in io.Reader) error {
 	if len(args) == 0 {
-		return cmdPorts(nil, out)
+		if isTerminal() {
+			return tui.Run("")
+		}
+		return cmdPorts(nil, out) // piped: keep a plain-text default
 	}
 	switch args[0] {
+	case "tui", "ui":
+		start := ""
+		if len(args) > 1 {
+			start = args[1]
+		}
+		return tui.Run(start)
 	case "ports", "port", "p":
 		if len(args) > 1 && args[1] == "kill" {
 			return cmdPortsKill(args[2:], out, in)
@@ -341,4 +353,15 @@ func confirm(out io.Writer, in io.Reader, prompt string) bool {
 	line, _ := bufio.NewReader(in).ReadString('\n')
 	ans := strings.ToLower(strings.TrimSpace(line))
 	return ans == "y" || ans == "yes"
+}
+
+// isTerminal: both stdin and stdout are terminals (the TUI needs keys and a screen).
+func isTerminal() bool {
+	for _, f := range []*os.File{os.Stdin, os.Stdout} {
+		fi, err := f.Stat()
+		if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+			return false
+		}
+	}
+	return true
 }

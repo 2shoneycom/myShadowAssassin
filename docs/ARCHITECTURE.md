@@ -7,7 +7,7 @@
 | 언어 | Go 1.27 (Homebrew 설치) |
 | 대상 OS | macOS (darwin/arm64 우선) |
 | 배포 형태 | 단일 바이너리 `shadow` |
-| 외부 의존성 | 현재 표준 라이브러리만 사용. TUI 단계(Phase 4)에서 Bubble Tea 도입 예정 |
+| 외부 의존성 | TUI만: `charm.land/bubbletea/v2` v2.2.0, `charm.land/lipgloss/v2` v2.1.1. 그 외 패키지는 표준 라이브러리만 |
 | 데이터 수집 | OS 명령(`lsof`, `ps`, `docker`) 호출 후 파싱. cgo 미사용 |
 | 빌드 | `make build` → `bin/shadow` / 테스트 `make test` |
 
@@ -20,6 +20,7 @@ internal/ports/    모드 2: LISTEN 소켓 수집, 분류, docker 매핑, 종료
 internal/du/       병렬 디스크 용량 스캐너 (하드링크 중복 제거, 마운트 미횡단)
 internal/pkgs/     모드 1: 생태계별 수집기(node/python/brew/langs/xcode/docker/projects), 크기 캐시, 삭제
 internal/models/   모드 3: 실행 중 모델 감지(running.go), 디스크 모델 스캔·중복(disk.go), 언로드(stop.go)
+internal/tui/      대화형 화면 (Bubble Tea): 탭·목록(table.go)·행/액션(views.go)·스타일
 internal/ui/       표 렌더링(동아시아 문자 폭 처리), 색상, 사람이 읽는 포맷(용량·시간)
 docs/              프로젝트 문서
 report/            작업 보고서
@@ -129,3 +130,12 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
   - 실행 중 컨테이너가 쓰면 Manual(건너뜀).
   - 멈춘 컨테이너만 쓰면 기본은 건너뛰고 이유 + `--with-containers` 안내. 붙이면 `docker rm <컨테이너>` → `docker image rm`. 마운트된 볼륨 이름을 보여주고 볼륨은 지우지 않는다.
   - `docker image rm -f`는 쓰지 않는다 — 태그만 떼고 컨테이너가 깨진 채 남는다.
+
+### D14. TUI (`shadow` 단독 실행)
+- stdin·stdout이 모두 터미널이면 TUI, 아니면(파이프) 기존 `ports` 텍스트 출력 — 스크립트 호환.
+- 탭 3개(포트/모델/패키지)의 데이터는 시작 시 동시에 비동기 로드. 패키지 탭은 D12 크기 캐시 덕에 약 4초, `R`로 캐시 무시 재측정.
+- 표는 Bubbles table 대신 직접 구현(`internal/tui/table.go`): 한글 폭 처리(`ui.Width`)를 그대로 쓰고, 필터(여러 단어 AND)·정렬 순환·새로고침 후 커서 유지(행 데이터의 key)가 필요해서.
+- 색은 ANSI 16색 팔레트만 사용 → 사용자의 터미널 테마(라이트/다크)를 따른다.
+- 삭제·종료는 **선택한 행 하나**에만, 항상 확인 창(y/n)을 거친다. CLI의 이름 매칭 모호성(D8)이 원천적으로 없다. 확인 창에 실행될 명령·선행 단계(docker 컨테이너 삭제)·영향(시뮬레이터 N대 실행 불가)을 그대로 보여준다. 자동 삭제 불가 항목은 창 없이 사유만 상태줄에 표시.
+- 패키지 탭: 매니저·종류 요약 → Enter로 해당 항목 목록 → Esc로 복귀, `f`로 전체 항목 목록, `c`로 선택 매니저의 캐시 일괄 정리.
+- 테스트: 모델에 `WindowSizeMsg`·로드 결과·키 입력을 직접 넣고 `render()` 결과와 상태를 검사(`tui_test.go`). 실제 pty 기동은 `script`로 확인.

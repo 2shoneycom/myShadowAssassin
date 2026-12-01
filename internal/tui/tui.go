@@ -1,0 +1,685 @@
+// Package tui is the interactive view (`shadow` with no arguments): the three
+// modes as tabs, with filtering, sorting and confirmed actions on the selected row.
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"myshadowassassin/internal/models"
+	"myshadowassassin/internal/pkgs"
+	"myshadowassassin/internal/ports"
+	"myshadowassassin/internal/ui"
+)
+
+type tab int
+
+const (
+	tabPorts tab = iota
+	tabModels
+	tabPkgs
+)
+
+var tabNames = []string{"1 포트", "2 모델", "3 패키지"}
+
+// Run starts the TUI on the given tab ("ports", "models", "pkg").
+func Run(start string) error {
+	m := newModel()
+	switch start {
+	case "models", "model", "m":
+		m.tab = tabModels
+	case "pkg", "pkgs":
+		m.tab = tabPkgs
+	}
+	_, err := tea.NewProgram(m).Run()
+	return err
+}
+
+type model struct {
+	tab           tab
+	width, height int
+	spin          int
+
+	// ports
+	portData   []ports.Listener
+	portAll    bool
+	portHidden int
+	portList   list
+	portsBusy  bool
+	portErr    error
+
+	// models
+	runData    []models.Running
+	diskData   models.DiskReport
+	modelsDisk bool // false: running view, true: disk view
+	runList    list
+	diskList   list
+	modelsBusy bool
+
+	// packages
+	pkgItems  []pkgs.Item
+	pkgFlat   bool        // false: summary → detail drill-down; true: every item
+	pkgGroup  *pkgs.Group // drilled-in group (nil = summary)
+	groupList list
+	itemList  list
+	pkgsBusy  bool
+	pkgInfo   string
+
+	// interaction
+	filtering bool
+	confirm   *pending
+	running   *pending
+	status    string
+	statusErr bool
+	showHelp  bool
+}
+
+func newModel() *model {
+	m := &model{portsBusy: true, modelsBusy: true, pkgsBusy: true}
+	m.portList = list{cols: portCols, sorts: []sortOpt{byPort(), bySize(), byCell("프로젝트", 3)}}
+	m.runList = list{cols: runCols, sorts: []sortOpt{bySize(), byCell("런타임", 0)}}
+	m.diskList = list{cols: diskCols, sorts: []sortOpt{bySize(), byCell("소스", 0), byCell("이름", 1)}}
+	m.groupList = list{cols: groupCols, sorts: []sortOpt{bySize(), byCell("매니저", 0)}}
+	m.itemList = list{cols: itemCols, sorts: []sortOpt{bySize(), byCell("이름", 2), byAge()}}
+	return m
+}
+
+type tickMsg struct{}
+
+func tick() tea.Cmd {
+	return tea.Tick(120*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
+}
+
+func (m *model) Init() tea.Cmd {
+	return tea.Batch(loadPorts, loadModels, loadPkgs(false), tick())
+}
+
+// current returns the list shown on the active tab.
+func (m *model) current() *list {
+	switch m.tab {
+	case tabPorts:
+		return &m.portList
+	case tabModels:
+		if m.modelsDisk {
+			return &m.diskList
+		}
+		return &m.runList
+	default:
+		if m.pkgFlat || m.pkgGroup != nil {
+			return &m.itemList
+		}
+		return &m.groupList
+	}
+}
+
+func (m *model) busy() bool {
+	switch m.tab {
+	case tabPorts:
+		return m.portsBusy
+	case tabModels:
+		return m.modelsBusy
+	}
+	return m.pkgsBusy
+}
+
+// listHeight: rows available for the table body.
+func (m *model) listHeight() int {
+	// tabs(1) + blank(1) + table header(1) + rule(1) + detail(3) + status(1) + help(1)
+	h := m.height - 9
+	if h < 3 {
+		h = 3
+	}
+	return h
+}
+
+func (m *model) reload(t tab, hard bool) tea.Cmd {
+	switch t {
+	case tabPorts:
+		m.portsBusy = true
+		return loadPorts
+	case tabModels:
+		m.modelsBusy = true
+		return loadModels
+	default:
+		m.pkgsBusy = true
+		return loadPkgs(hard)
+	}
+}
+
+func (m *model) setStatus(msg string, isErr bool) {
+	m.status, m.statusErr = msg, isErr
+}
+
+// ---- update -------------------------------------------------------------------------
+
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+
+	case tickMsg:
+		m.spin++
+		if m.portsBusy || m.modelsBusy || m.pkgsBusy || m.running != nil {
+			return m, tick()
+		}
+		return m, nil
+
+	case portsLoaded:
+		m.portsBusy = false
+		m.portData, m.portErr = msg.list, msg.err
+		m.refreshPortRows()
+		return m, nil
+
+	case modelsLoaded:
+		m.modelsBusy = false
+		m.runData, m.diskData = msg.running, msg.disk
+		m.runList.setRows(runRows(m.runData))
+		m.diskList.setRows(diskRows(m.diskData))
+		return m, nil
+
+	case pkgsLoaded:
+		m.pkgsBusy = false
+		m.pkgItems = msg.items
+		var total int64
+		for _, it := range msg.items {
+			total += it.Size
+		}
+		m.pkgInfo = fmt.Sprintf("합계 %s · 항목 %d개 · 스캔 %.1f초", ui.Bytes(total), len(msg.items), msg.took.Seconds())
+		if msg.cacheHits > 0 {
+			m.pkgInfo += fmt.Sprintf(" (프로젝트 %d개 캐시 — R로 재측정)", msg.cacheHits)
+		}
+		m.refreshPkgRows()
+		return m, nil
+
+	case actionDone:
+		m.running = nil
+		if msg.err != nil {
+			m.setStatus("✗ "+msg.err.Error(), true)
+		} else {
+			m.setStatus("✓ "+msg.msg, false)
+		}
+		return m, tea.Batch(m.reload(msg.after, false), tick())
+
+	case tea.KeyPressMsg:
+		return m.onKey(msg)
+	}
+	return m, nil
+}
+
+func (m *model) refreshPortRows() {
+	rows, hidden := portRows(m.portData, m.portAll)
+	m.portHidden = hidden
+	m.portList.setRows(rows)
+}
+
+func (m *model) refreshPkgRows() {
+	m.groupList.setRows(groupRows(m.pkgItems))
+	switch {
+	case m.pkgFlat:
+		m.itemList.setRows(itemRows(m.pkgItems, "", ""))
+	case m.pkgGroup != nil:
+		m.itemList.setRows(itemRows(m.pkgItems, m.pkgGroup.Manager, m.pkgGroup.Kind))
+	}
+}
+
+func (m *model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	key := k.String()
+	l := m.current()
+	h := m.listHeight()
+
+	// Confirmation dialog takes all keys.
+	if m.confirm != nil {
+		switch key {
+		case "y", "Y":
+			p := m.confirm
+			m.confirm, m.running = nil, p
+			m.setStatus("실행 중… "+p.title, false)
+			return m, tea.Batch(runAction(p), tick())
+		case "n", "N", "esc", "q":
+			m.confirm = nil
+			m.setStatus("취소했습니다", false)
+		}
+		return m, nil
+	}
+
+	// Filter input.
+	if m.filtering {
+		switch key {
+		case "enter":
+			m.filtering = false
+		case "esc":
+			m.filtering = false
+			l.filter = ""
+			l.apply()
+		case "backspace":
+			if r := []rune(l.filter); len(r) > 0 {
+				l.filter = string(r[:len(r)-1])
+				l.apply()
+			}
+		default:
+			if k.Text != "" {
+				l.filter += k.Text
+				l.cursor = 0
+				l.apply()
+			}
+		}
+		return m, nil
+	}
+
+	switch key {
+	case "ctrl+c", "q":
+		return m, tea.Quit
+	case "?":
+		m.showHelp = !m.showHelp
+	case "1":
+		m.tab = tabPorts
+	case "2":
+		m.tab = tabModels
+	case "3":
+		m.tab = tabPkgs
+	case "tab", "right", "l":
+		m.tab = (m.tab + 1) % 3
+	case "shift+tab", "left", "h":
+		m.tab = (m.tab + 2) % 3
+	case "up", "k":
+		l.move(-1, h)
+	case "down", "j":
+		l.move(1, h)
+	case "pgup", "ctrl+u":
+		l.move(-h, h)
+	case "pgdown", "ctrl+d", "space":
+		l.move(h, h)
+	case "home", "g":
+		l.move(-len(l.rows), h)
+	case "end", "G":
+		l.move(len(l.rows), h)
+	case "/":
+		m.filtering = true
+	case "s":
+		if len(l.sorts) > 0 {
+			l.sortIdx = (l.sortIdx + 1) % len(l.sorts)
+			l.apply()
+			m.setStatus("정렬: "+l.sortName(), false)
+		}
+	case "r":
+		m.setStatus("새로고침…", false)
+		return m, tea.Batch(m.reload(m.tab, false), tick())
+	case "R":
+		if m.tab == tabPkgs {
+			m.setStatus("전체 재측정… (캐시 무시)", false)
+			return m, tea.Batch(m.reload(tabPkgs, true), tick())
+		}
+	case "esc", "backspace":
+		if m.tab == tabPkgs && (m.pkgGroup != nil || m.pkgFlat) {
+			m.pkgGroup, m.pkgFlat = nil, false
+			m.itemList.filter = ""
+		} else if l.filter != "" {
+			l.filter = ""
+			l.apply()
+		}
+	default:
+		return m.onTabKey(key)
+	}
+	return m, nil
+}
+
+// onTabKey handles keys specific to the active tab.
+func (m *model) onTabKey(key string) (tea.Model, tea.Cmd) {
+	sel := m.current().selected()
+	switch m.tab {
+	case tabPorts:
+		switch key {
+		case "a":
+			m.portAll = !m.portAll
+			m.refreshPortRows()
+		case "x", "X":
+			if sel != nil {
+				m.confirm = killAction(sel.data.(portRow).l, key == "X")
+			}
+		}
+	case tabModels:
+		switch key {
+		case "v", "d":
+			m.modelsDisk = !m.modelsDisk
+		case "x":
+			if sel == nil {
+				break
+			}
+			if r, ok := sel.data.(runRow); ok {
+				m.confirm = stopModelAction(r.r)
+			} else {
+				m.setStatus("디스크 모델 삭제는 아직 지원하지 않습니다 — 경로: "+sel.data.(diskRow).m.Path, true)
+			}
+		}
+	case tabPkgs:
+		switch key {
+		case "enter":
+			if g, ok := selData[groupRow](sel); ok {
+				m.pkgGroup = &g.g
+				m.itemList.cursor, m.itemList.offset, m.itemList.filter = 0, 0, ""
+				m.refreshPkgRows()
+			}
+		case "f":
+			m.pkgFlat, m.pkgGroup = !m.pkgFlat, nil
+			m.itemList.cursor, m.itemList.offset, m.itemList.filter = 0, 0, ""
+			m.refreshPkgRows()
+		case "x":
+			if it, ok := selData[itemRow](sel); ok {
+				p, why := removeAction(it.it)
+				if p == nil {
+					m.setStatus(why, true)
+				} else {
+					m.confirm = p
+				}
+			}
+		case "c":
+			// Clear every cache in the selected group (summary) or the current list.
+			var caches []pkgs.Item
+			for _, it := range m.pkgItems {
+				if it.Kind != pkgs.KindCache || it.Remove == nil || it.Remove.Manual {
+					continue
+				}
+				if g, ok := selData[groupRow](sel); ok && m.pkgGroup == nil && !m.pkgFlat && it.Manager != g.g.Manager {
+					continue
+				}
+				if m.pkgGroup != nil && it.Manager != m.pkgGroup.Manager {
+					continue
+				}
+				caches = append(caches, it)
+			}
+			if len(caches) == 0 {
+				m.setStatus("정리할 캐시가 없습니다", false)
+			} else if p, why := removeAction(caches...); p != nil {
+				p.title = "캐시 정리"
+				m.confirm = p
+			} else {
+				m.setStatus(why, true)
+			}
+		}
+	}
+	return m, nil
+}
+
+func selData[T any](r *row) (T, bool) {
+	var zero T
+	if r == nil {
+		return zero, false
+	}
+	v, ok := r.data.(T)
+	return v, ok
+}
+
+// ---- view ---------------------------------------------------------------------------
+
+var spinFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+func (m *model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	return v
+}
+
+func (m *model) render() string {
+	if m.width == 0 {
+		return "로딩 중…"
+	}
+	var b strings.Builder
+
+	// Tabs + context.
+	var tabs []string
+	for i, n := range tabNames {
+		if tab(i) == m.tab {
+			tabs = append(tabs, stTabOn.Render(" "+n+" "))
+		} else {
+			tabs = append(tabs, stTabOff.Render(" "+n+" "))
+		}
+	}
+	title := stTitle.Render(" shadow ")
+	b.WriteString(title + " " + strings.Join(tabs, " ") + "  " + stDim.Render(m.context()))
+	b.WriteString("\n\n")
+
+	l := m.current()
+	h := m.listHeight()
+	if m.busy() && len(l.all) == 0 {
+		b.WriteString(stDim.Render("  " + spinFrames[m.spin%len(spinFrames)] + " " + m.loadingText()))
+		b.WriteString(strings.Repeat("\n", h+1))
+	} else if len(l.rows) == 0 {
+		empty := m.emptyText()
+		if l.filter != "" {
+			empty = "필터와 일치하는 항목이 없습니다"
+		}
+		b.WriteString(stDim.Render("  " + empty))
+		b.WriteString(strings.Repeat("\n", h+1))
+	} else {
+		b.WriteString(l.render(m.width, h))
+	}
+
+	// Detail of the selected row (3 lines).
+	b.WriteString(m.detail(l.selected()))
+
+	// Status / filter line.
+	switch {
+	case m.filtering:
+		b.WriteString(stAccent.Render("/") + l.filter + stDim.Render("▏  (Enter 확정 · Esc 취소)"))
+	case m.running != nil:
+		b.WriteString(stYellow.Render(spinFrames[m.spin%len(spinFrames)] + " " + m.status))
+	case m.status != "":
+		if m.statusErr {
+			b.WriteString(stRed.Render(clip(m.status, m.width)))
+		} else {
+			b.WriteString(stGreen.Render(clip(m.status, m.width)))
+		}
+	case l.filter != "":
+		b.WriteString(stDim.Render("필터: " + l.filter + "  (Esc 해제)"))
+	}
+	b.WriteString("\n")
+	b.WriteString(stDim.Render(clip(m.keyHelp(), m.width)))
+
+	out := b.String()
+	if m.confirm != nil {
+		out = overlay(out, m.confirmBox(), m.width, m.height)
+	} else if m.showHelp {
+		out = overlay(out, helpBox(), m.width, m.height)
+	}
+	return out
+}
+
+func (m *model) context() string {
+	l := m.current()
+	parts := []string{}
+	switch m.tab {
+	case tabPorts:
+		if m.portAll {
+			parts = append(parts, "전체 포트")
+		} else if m.portHidden > 0 {
+			parts = append(parts, fmt.Sprintf("시스템·앱 %d개 숨김 (a)", m.portHidden))
+		}
+	case tabModels:
+		if m.modelsDisk {
+			parts = append(parts, fmt.Sprintf("디스크 · 합계 %s", ui.Bytes(m.diskData.Total)))
+			if m.diskData.Wasted > 0 {
+				parts = append(parts, "중복 "+ui.Bytes(m.diskData.Wasted))
+			}
+		} else {
+			parts = append(parts, "메모리에 올라간 모델 (v: 디스크 보기)")
+		}
+	case tabPkgs:
+		switch {
+		case m.pkgFlat:
+			parts = append(parts, "전체 항목")
+		case m.pkgGroup != nil:
+			parts = append(parts, fmt.Sprintf("%s · %s  (Esc: 요약으로)", m.pkgGroup.Manager, m.pkgGroup.Kind))
+		default:
+			parts = append(parts, "매니저별 요약")
+		}
+		if m.pkgInfo != "" {
+			parts = append(parts, m.pkgInfo)
+		}
+	}
+	if s := l.sortName(); s != "" {
+		parts = append(parts, "정렬: "+s)
+	}
+	if m.busy() && len(l.all) > 0 {
+		parts = append(parts, spinFrames[m.spin%len(spinFrames)]+" 갱신 중")
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (m *model) loadingText() string {
+	switch m.tab {
+	case tabPkgs:
+		return "패키지·캐시 용량 측정 중… (첫 실행은 10초 정도 걸릴 수 있음)"
+	case tabModels:
+		return "모델 찾는 중…"
+	}
+	return "포트 확인 중…"
+}
+
+func (m *model) emptyText() string {
+	switch m.tab {
+	case tabPorts:
+		if m.portErr != nil {
+			return "오류: " + m.portErr.Error()
+		}
+		return "내가 띄운 서버가 없습니다 (a: 전체 보기)"
+	case tabModels:
+		if m.modelsDisk {
+			return "디스크에 모델이 없습니다"
+		}
+		return "메모리에 올라간 모델이 없습니다 (v: 디스크 보기)"
+	}
+	return "항목이 없습니다"
+}
+
+// detail renders 3 lines about the selected row.
+func (m *model) detail(r *row) string {
+	lines := make([]string, 3)
+	if r != nil {
+		switch d := r.data.(type) {
+		case portRow:
+			l := d.l
+			if l.Proc != nil {
+				lines[0] = "명령: " + l.Proc.Args
+				lines[1] = "경로: " + ui.TildePath(l.Proc.Cwd)
+			}
+			if l.Container != nil {
+				lines[0] = fmt.Sprintf("컨테이너: %s  이미지: %s  (%s → %s)", l.Container.Name, l.Container.Image, ":"+fmt.Sprint(l.Port), l.Container.ContainerPort)
+				lines[1] = "compose: " + ui.TildePath(l.Container.WorkingDir)
+			}
+			lines[2] = "주소: " + strings.Join(l.Addrs, ", ")
+		case runRow:
+			lines[0] = "파일: " + ui.TildePath(d.r.File)
+			lines[1] = "명령: " + d.r.Command
+			lines[2] = "언로드: " + models.Describe(d.r)
+		case diskRow:
+			lines[0] = "경로: " + ui.TildePath(d.m.Path)
+			lines[1] = strings.TrimSuffix(fmt.Sprintf("파일 %d개 · %s", d.m.Files, d.m.Detail), " · ")
+			if len(d.m.DupOf) > 0 {
+				lines[2] = "중복: " + strings.Join(d.m.DupOf, ", ")
+			}
+		case groupRow:
+			lines[0] = fmt.Sprintf("%s · %s — Enter로 항목 보기", d.g.Manager, d.g.Kind)
+			if d.g.Kind == pkgs.KindCache {
+				lines[1] = "c: 이 매니저의 캐시 정리"
+			}
+		case itemRow:
+			it := d.it
+			lines[0] = "경로: " + ui.TildePath(it.Path)
+			if it.Remove != nil {
+				prefix := "삭제(x): "
+				if it.Remove.Manual {
+					prefix = "삭제 불가: "
+				}
+				lines[1] = prefix + it.Remove.Desc
+				if it.Remove.PreReason != "" {
+					lines[2] = "⚠ " + it.Remove.PreReason
+				}
+			} else {
+				lines[1] = "삭제 불가: 기본 포함 패키지"
+			}
+			if lines[2] == "" && it.Files > 0 {
+				lines[2] = fmt.Sprintf("파일 %d개", it.Files)
+			}
+		}
+	}
+	var b strings.Builder
+	b.WriteString(stRule.Render(strings.Repeat("─", max(0, m.width))) + "\n")
+	for _, ln := range lines[:2] {
+		b.WriteString(stDim.Render(clip(" "+ln, m.width)) + "\n")
+	}
+	if lines[2] != "" {
+		b.WriteString(stDim.Render(clip(" "+lines[2], m.width)))
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+func (m *model) keyHelp() string {
+	common := "↑↓ 이동 · / 필터 · s 정렬 · r 새로고침 · 1-3 탭 · ? 도움말 · q 종료"
+	switch m.tab {
+	case tabPorts:
+		return "x 종료 · X 강제 · a 전체 · " + common
+	case tabModels:
+		return "x 언로드 · v 실행중/디스크 · " + common
+	default:
+		if m.pkgGroup == nil && !m.pkgFlat {
+			return "Enter 열기 · f 전체 목록 · c 캐시 정리 · R 재측정 · " + common
+		}
+		return "x 삭제 · c 캐시 정리 · Esc 뒤로 · f 전체/요약 · " + common
+	}
+}
+
+func (m *model) confirmBox() string {
+	p := m.confirm
+	body := stTitle.Render(" "+p.title+" ") + "\n\n" + strings.Join(p.lines, "\n") +
+		"\n\n" + stYellow.Render("진행할까요?  y 예 · n 아니오")
+	return stBox.Width(min(m.width-4, max(50, longest(p.lines)+6))).Render(body)
+}
+
+func helpBox() string {
+	text := `공통
+  ↑↓ / j k     이동          PgUp PgDn   한 페이지
+  1 2 3 / Tab  탭 전환       /           필터 (여러 단어 = 모두 포함)
+  s            정렬 바꾸기   r           새로고침
+  q            종료          ?           이 도움말
+
+포트            x 종료(SIGTERM) · X 강제(SIGKILL) · a 시스템/앱 포함
+모델            x 언로드/종료 · v 실행 중 ↔ 디스크
+패키지          Enter 매니저 열기 · Esc 뒤로 · f 전체 목록
+                x 선택 항목 삭제 · c 캐시 정리 · R 크기 재측정
+
+삭제·종료는 항상 확인 창을 거치며, 선택한 행 하나에만 적용됩니다.`
+	return stBox.Render(text)
+}
+
+func longest(lines []string) int {
+	n := 0
+	for _, l := range lines {
+		if w := ui.Width(l); w > n {
+			n = w
+		}
+	}
+	return n
+}
+
+// overlay draws box centered over base.
+func overlay(base, box string, width, height int) string {
+	baseLines := strings.Split(base, "\n")
+	boxLines := strings.Split(box, "\n")
+	top := max(0, (height-len(boxLines))/2)
+	bw := lipgloss.Width(box)
+	left := max(0, (width-bw)/2)
+	for i, bl := range boxLines {
+		y := top + i
+		if y >= len(baseLines) {
+			baseLines = append(baseLines, "")
+		}
+		baseLines[y] = strings.Repeat(" ", left) + bl
+	}
+	return strings.Join(baseLines, "\n")
+}
