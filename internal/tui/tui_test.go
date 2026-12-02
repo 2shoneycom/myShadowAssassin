@@ -191,3 +191,49 @@ func TestCursorLineKeepsBarSolid(t *testing.T) {
 		t.Errorf("row without bar: %q", got)
 	}
 }
+
+// A refresh shows progress, then says it finished (it used to stay at "새로고침…").
+func TestRefreshStatusFinishes(t *testing.T) {
+	m := newModel()
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m.Update(pkgsLoaded{items: sampleItems()})
+	m.tab = tabPkgs
+
+	press(m, "r")
+	if m.loading == nil || !strings.Contains(m.render(), "새로고침 중") {
+		t.Fatalf("while loading the status line should say so")
+	}
+	m.Update(pkgsLoaded{items: sampleItems()})
+	if m.loading != nil || !strings.Contains(m.status, "새로고침 완료") {
+		t.Errorf("after loading: loading=%v status=%q", m.loading, m.status)
+	}
+
+	press(m, "r")
+	m.Update(pkgsLoaded{err: errors.New("boom\nline2")})
+	if !m.statusErr || !strings.Contains(m.status, "실패: boom line2") {
+		t.Errorf("failed refresh: %q", m.status)
+	}
+}
+
+// The frame never exceeds the terminal, so the tabs line cannot scroll away
+// when the context line (e.g. "⠋ 갱신 중" during a refresh) gets long.
+func TestFrameFitsScreen(t *testing.T) {
+	m := newModel()
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 15})
+	m.Update(pkgsLoaded{items: sampleItems(), cacheHits: 12})
+	m.tab = tabPkgs
+	press(m, "r") // busy with rows → context grows
+
+	lines := strings.Split(fitScreen(m.render(), m.width, m.height), "\n")
+	if len(lines) > m.height {
+		t.Errorf("frame is %d lines, screen is %d", len(lines), m.height)
+	}
+	for i, ln := range lines {
+		if w := ui.Width(regexp.MustCompile(`\x1b\[[0-9;]*m`).ReplaceAllString(ln, "")); w > m.width {
+			t.Errorf("line %d is %d wide (> %d): %q", i, w, m.width, ln)
+		}
+	}
+	if !strings.Contains(lines[0], "shadow") {
+		t.Errorf("first line should be the tabs line: %q", lines[0])
+	}
+}

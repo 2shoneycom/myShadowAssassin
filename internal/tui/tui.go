@@ -91,6 +91,15 @@ type model struct {
 	status    string
 	statusErr bool
 	showHelp  bool
+	loading   *loadJob // a reload the user asked for (r, R, a), shown until it finishes
+}
+
+// loadJob tracks a user-requested reload so the status line can show progress
+// and then say it finished.
+type loadJob struct {
+	tab   tab
+	label string
+	start time.Time
 }
 
 func newModel() *model {
@@ -174,7 +183,31 @@ func (m *model) reload(t tab, hard bool) tea.Cmd {
 }
 
 func (m *model) setStatus(msg string, isErr bool) {
-	m.status, m.statusErr = msg, isErr
+	// Command errors can span lines; the status bar is one line.
+	m.status, m.statusErr = strings.Join(strings.Fields(msg), " "), isErr
+}
+
+// startLoad reloads a tab and shows "label… (n초)" until it is done.
+func (m *model) startLoad(t tab, hard bool, label string) tea.Cmd {
+	m.loading = &loadJob{tab: t, label: label, start: time.Now()}
+	m.status = ""
+	return tea.Batch(m.reload(t, hard), tick())
+}
+
+// loaded finishes a user-requested reload of tab t, if one is pending.
+func (m *model) loaded(t tab, err error) {
+	j := m.loading
+	if j == nil || j.tab != t {
+		return
+	}
+	m.loading = nil
+	name := tabNames[t][2:] // drop the "1 " prefix
+	if err != nil {
+		m.setStatus(fmt.Sprintf("✗ %s %s 실패: %v", name, j.label, err), true)
+		return
+	}
+	m.setStatus(fmt.Sprintf("✓ %s %s 완료 · %.1f초 · %s", name, j.label,
+		time.Since(j.start).Seconds(), time.Now().Format("15:04:05")), false)
 }
 
 // ---- update -------------------------------------------------------------------------
@@ -196,12 +229,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.procsBusy = false
 		m.procData, m.procErr = msg.jobs, msg.err
 		m.procList.setRows(procRows(m.procData))
+		m.loaded(tabProcs, msg.err)
 		return m, nil
 
 	case portsLoaded:
 		m.portsBusy = false
 		m.portData, m.portErr = msg.list, msg.err
 		m.refreshPortRows()
+		m.loaded(tabPorts, msg.err)
 		return m, nil
 
 	case modelsLoaded:
@@ -209,11 +244,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.runData, m.diskData, m.modelsErr = msg.running, msg.disk, msg.err
 		m.runList.setRows(runRows(m.runData))
 		m.diskList.setRows(diskRows(m.diskData))
+		m.loaded(tabModels, msg.err)
 		return m, nil
 
 	case pkgsLoaded:
 		m.pkgsBusy = false
 		m.pkgItems, m.pkgErr = msg.items, msg.err
+		m.loaded(tabPkgs, msg.err)
 		if msg.err != nil {
 			m.pkgInfo = ""
 			m.refreshPkgRows()
@@ -231,7 +268,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case actionDone:
-		m.running = nil
+		m.running, m.loading = nil, nil // the action's result is the status to show
 		if msg.err != nil {
 			m.setStatus("✗ "+msg.err.Error(), true)
 		} else {
@@ -343,12 +380,10 @@ func (m *model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.setStatus("정렬: "+l.sortName(), false)
 		}
 	case "r":
-		m.setStatus("새로고침…", false)
-		return m, tea.Batch(m.reload(m.tab, false), tick())
+		return m, m.startLoad(m.tab, false, "새로고침")
 	case "R":
 		if m.tab == tabPkgs {
-			m.setStatus("전체 재측정… (캐시 무시)", false)
-			return m, tea.Batch(m.reload(tabPkgs, true), tick())
+			return m, m.startLoad(tabPkgs, true, "전체 재측정(캐시 무시)")
 		}
 	case "esc", "backspace":
 		if m.tab == tabPkgs && (m.pkgGroup != nil || m.pkgFlat) {
@@ -372,8 +407,7 @@ func (m *model) onTabKey(key string) (tea.Model, tea.Cmd) {
 		switch key {
 		case "a":
 			m.procAll = !m.procAll
-			m.setStatus("불러오는 중…", false)
-			return m, tea.Batch(m.reload(tabProcs, false), tick())
+			return m, m.startLoad(tabProcs, false, "다시 불러오기")
 		case "x", "X":
 			if j, ok := selData[procRow](sel); ok {
 				m.confirm = killJobAction(j.j, key == "X")
@@ -466,7 +500,7 @@ func selData[T any](r *row) (T, bool) {
 var spinFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 func (m *model) View() tea.View {
-	v := tea.NewView(m.render())
+	v := tea.NewView(fitScreen(m.render(), m.width, m.height))
 	v.AltScreen = true
 	return v
 }
@@ -514,7 +548,11 @@ func (m *model) render() string {
 	case m.filtering:
 		b.WriteString(stAccent.Render("/") + l.filter + stDim.Render("▏  (Enter 확정 · Esc 취소)"))
 	case m.running != nil:
-		b.WriteString(stYellow.Render(spinFrames[m.spin%len(spinFrames)] + " " + m.status))
+		b.WriteString(stYellow.Render(clip(spinFrames[m.spin%len(spinFrames)]+" "+m.status, m.width)))
+	case m.loading != nil:
+		j := m.loading
+		b.WriteString(stYellow.Render(clip(fmt.Sprintf("%s %s %s 중… %.1f초", spinFrames[m.spin%len(spinFrames)],
+			tabNames[j.tab][2:], j.label, time.Since(j.start).Seconds()), m.width)))
 	case m.status != "":
 		if m.statusErr {
 			b.WriteString(stRed.Render(clip(m.status, m.width)))
@@ -757,6 +795,16 @@ func longest(lines []string) int {
 		}
 	}
 	return n
+}
+
+// fitScreen keeps the frame inside the terminal: every line is cut at the
+// width and extra lines are dropped. A line that wraps makes the frame taller
+// than the screen, and the terminal then scrolls the top lines (tabs) away.
+func fitScreen(s string, width, height int) string {
+	if width <= 0 || height <= 0 {
+		return s
+	}
+	return lipgloss.NewStyle().MaxWidth(width).MaxHeight(height).Render(s)
 }
 
 // overlay draws box centered over base.
