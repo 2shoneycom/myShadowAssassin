@@ -224,8 +224,8 @@ func TestFrameFitsScreen(t *testing.T) {
 	m.tab = tabPkgs
 	press(m, "r") // busy with rows → context grows
 
-	lines := strings.Split(fitScreen(m.render(), m.width, m.height), "\n")
-	if len(lines) > m.height {
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) > m.height-1 { // bottom row stays empty
 		t.Errorf("frame is %d lines, screen is %d", len(lines), m.height)
 	}
 	for i, ln := range lines {
@@ -235,5 +235,48 @@ func TestFrameFitsScreen(t *testing.T) {
 	}
 	if !strings.Contains(lines[0], "shadow") {
 		t.Errorf("first line should be the tabs line: %q", lines[0])
+	}
+}
+
+// Keys typed in Korean input mode (r → ㄱ) are not run; a warning is shown and
+// the screen is repainted. A confirm dialog never takes ㅛ as "y".
+func TestHangulKeysWarn(t *testing.T) {
+	m := newModel()
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m.Update(pkgsLoaded{items: sampleItems()})
+	m.tab = tabPkgs
+
+	cmd := press(m, "ㄱ")
+	if m.loading != nil {
+		t.Errorf("ㄱ must not start a refresh")
+	}
+	if !strings.Contains(m.imeWarn, "한글 입력 상태") || !strings.Contains(m.imeWarn, "ㄱ → r") {
+		t.Errorf("warning: %q", m.imeWarn)
+	}
+	if cmd != nil {
+		t.Error("no command: clearing the screen during IME composition crashed Terminal.app")
+	}
+	if !strings.Contains(m.render(), "한글 입력 상태") {
+		t.Errorf("warning not on screen")
+	}
+	if cmd := press(m, "ㅂ"); cmd != nil { // q: must not quit
+		t.Error("ㅂ should only warn")
+	}
+
+	press(m, "r") // English again: warning goes away, key works
+	if m.imeWarn != "" || m.loading == nil {
+		t.Errorf("after r: warn=%q loading=%v", m.imeWarn, m.loading)
+	}
+
+	m.confirm = &pending{title: "t"}
+	press(m, "ㅛ")
+	if m.confirm == nil || m.running != nil {
+		t.Error("ㅛ must not confirm")
+	}
+	m.confirm = nil
+
+	press(m, "/", "가", "enter") // Hangul is fine as filter text
+	if m.current().filter != "가" {
+		t.Errorf("filter: %q", m.current().filter)
 	}
 }

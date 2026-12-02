@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -92,6 +93,7 @@ type model struct {
 	statusErr bool
 	showHelp  bool
 	loading   *loadJob // a reload the user asked for (r, R, a), shown until it finishes
+	imeWarn   string   // set while keys arrive as Hangul (Korean input mode)
 }
 
 // loadJob tracks a user-requested reload so the status line can show progress
@@ -158,7 +160,8 @@ func (m *model) busy() bool {
 // listHeight: rows available for the table body.
 func (m *model) listHeight() int {
 	// tabs(1) + blank(1) + table header(1) + rule(1) + detail(3) + status(1) + help(1)
-	h := m.height - 9
+	// + the reserved empty bottom row (see fitScreen)
+	h := m.height - 10
 	if h < 3 {
 		h = 3
 	}
@@ -302,6 +305,23 @@ func (m *model) onKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
 	l := m.current()
 	h := m.listHeight()
+
+	// Korean input mode: shortcut keys arrive as Hangul (r → ㄱ, q → ㅂ).
+	// Ignore the key and say why; Hangul is still fine as filter text.
+	// No tea.ClearScreen here: erasing the screen while the IME holds composing
+	// text crashed Terminal.app (SIGBUS, 2026-12-02). The scroll that broke the
+	// frame is prevented by the empty bottom row instead (fitScreen).
+	if hasHangul(k.Text) {
+		if m.filtering {
+			l.filter += k.Text
+			l.cursor = 0
+			l.apply()
+			return m, nil
+		}
+		m.imeWarn = imeHint(k.Text)
+		return m, nil
+	}
+	m.imeWarn = ""
 
 	// Confirmation dialog takes all keys.
 	if m.confirm != nil {
@@ -500,7 +520,7 @@ func selData[T any](r *row) (T, bool) {
 var spinFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 func (m *model) View() tea.View {
-	v := tea.NewView(fitScreen(m.render(), m.width, m.height))
+	v := tea.NewView(fitScreen(m.render(), m.width, m.height-1))
 	v.AltScreen = true
 	return v
 }
@@ -547,6 +567,8 @@ func (m *model) render() string {
 	switch {
 	case m.filtering:
 		b.WriteString(stAccent.Render("/") + l.filter + stDim.Render("▏  (Enter 확정 · Esc 취소)"))
+	case m.imeWarn != "":
+		b.WriteString(stRed.Render(clip(m.imeWarn, m.width)))
 	case m.running != nil:
 		b.WriteString(stYellow.Render(clip(spinFrames[m.spin%len(spinFrames)]+" "+m.status, m.width)))
 	case m.loading != nil:
@@ -797,9 +819,44 @@ func longest(lines []string) int {
 	return n
 }
 
+func hasHangul(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Hangul, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// dubeolsik maps Korean 2-set keyboard jamo back to the key that was pressed.
+var dubeolsik = map[rune]rune{
+	'ㅂ': 'q', 'ㅈ': 'w', 'ㄷ': 'e', 'ㄱ': 'r', 'ㅅ': 't', 'ㅛ': 'y', 'ㅕ': 'u', 'ㅑ': 'i', 'ㅐ': 'o', 'ㅔ': 'p',
+	'ㅁ': 'a', 'ㄴ': 's', 'ㅇ': 'd', 'ㄹ': 'f', 'ㅎ': 'g', 'ㅗ': 'h', 'ㅓ': 'j', 'ㅏ': 'k', 'ㅣ': 'l',
+	'ㅋ': 'z', 'ㅌ': 'x', 'ㅊ': 'c', 'ㅍ': 'v', 'ㅠ': 'b', 'ㅜ': 'n', 'ㅡ': 'm',
+	'ㅃ': 'Q', 'ㅉ': 'W', 'ㄸ': 'E', 'ㄲ': 'R', 'ㅆ': 'T', 'ㅒ': 'O', 'ㅖ': 'P',
+}
+
+// imeHint is the warning for a key typed in Korean input mode. The key is
+// not run (even when the mapping is known): the IME may hold a key back or
+// combine several, and a confirm dialog must never take ㅛ as "y".
+func imeHint(text string) string {
+	msg := "한글 입력 상태입니다 — 한/영 키로 영문으로 바꾼 뒤 다시 눌러 주세요"
+	if r := []rune(text); len(r) == 1 {
+		if en, ok := dubeolsik[r[0]]; ok {
+			msg += fmt.Sprintf(" (%c → %c)", r[0], en)
+		}
+	}
+	return msg
+}
+
 // fitScreen keeps the frame inside the terminal: every line is cut at the
 // width and extra lines are dropped. A line that wraps makes the frame taller
 // than the screen, and the terminal then scrolls the top lines (tabs) away.
+//
+// View passes height-1 so the bottom row stays empty. Lines are padded to the
+// full width, so the hidden cursor can be left at the last cell of the last
+// row; a Korean IME draws its composing text (ㅂ) there, the line wraps, and
+// the whole screen scrolls up one row behind the renderer's back.
 func fitScreen(s string, width, height int) string {
 	if width <= 0 || height <= 0 {
 		return s
