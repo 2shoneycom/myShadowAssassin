@@ -136,6 +136,12 @@ footprint는 파일 매핑된 가중치(clean 페이지)를 빼므로 "모델이
   - 실행 중 컨테이너가 쓰면 Manual(건너뜀).
   - 멈춘 컨테이너만 쓰면 기본은 건너뛰고 이유 + `--with-containers` 안내. 붙이면 `docker rm <컨테이너>` → `docker image rm`. 마운트된 볼륨 이름을 보여주고 볼륨은 지우지 않는다.
   - `docker image rm -f`는 쓰지 않는다 — 태그만 떼고 컨테이너가 깨진 채 남는다.
+- **디스크 모델 삭제**(`shadow models rm <ID|이름>`, TUI 디스크 보기 `x`, `internal/models/remove.go`):
+  - Ollama: API `DELETE /api/delete`(= `ollama rm`). 다른 모델과 공유하는 blob은 Ollama가 남긴다. 서버가 꺼져 있으면 켜지 않고 안내만 한다(사용자 결정, D11 원칙).
+  - HF 캐시(MLX 포함)·LM Studio·llama.cpp 캐시: **영구 삭제**(사용자 결정 — 모델은 수 GB라 휴지통으로 옮기면 공간이 돌아오지 않음). HF는 `models--org--name` 폴더 + `.locks/` 짝 폴더, LM Studio는 `publisher/repo` 폴더(비면 publisher 폴더도), llama.cpp는 `.gguf` + `.json`/`.etag`.
+  - 거부: 저장소 루트 밖이거나 루트 자체인 경로, LM Studio 앱 기본 포함 모델, 메모리에 올라간 모델(Ollama 이름 일치·실행 중 모델 파일), 열려 있는 파일(삭제 직전 `proc.OpenFiles` — macOS는 lsof 전체, Windows는 실행 중 모델 PID만 보고 나머지는 OS가 사용 중 파일 삭제를 거부).
+  - 확인 창: 확보되는 공간(다른 항목과 inode를 공유하는 파일 제외), 남는 다른 사본(중복), **이 파일을 심링크로 가리키는 다른 모델**(LM Studio → HF blob: 지우면 함께 깨짐).
+  - 대상 지정: ID(source·name·path의 sha1 앞 6자리) 또는 이름 일부. 영구 삭제라 이름이 여러 모델에 맞으면 항상 거부하고(`--all` 없음) 후보(ID)를 보여준다.
 
 ### D14. TUI (`shadow` 단독 실행)
 - 탭 순서 고정: **1 패키지 · 2 프로세스 · 3 포트 · 4 모델** (사용자 지정). 기본으로 1번 탭이 열린다.

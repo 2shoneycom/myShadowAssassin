@@ -2,12 +2,15 @@ package tui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/2shoneycom/myShadowAssassin/internal/models"
 	"github.com/2shoneycom/myShadowAssassin/internal/pkgs"
 	"github.com/2shoneycom/myShadowAssassin/internal/ports"
 	"github.com/2shoneycom/myShadowAssassin/internal/procs"
@@ -278,5 +281,36 @@ func TestHangulKeysWarn(t *testing.T) {
 	press(m, "/", "가", "enter") // Hangul is fine as filter text
 	if m.current().filter != "가" {
 		t.Errorf("filter: %q", m.current().filter)
+	}
+}
+
+// x on a disk model opens a permanent-delete confirmation; a loaded Ollama
+// model is refused with the reason instead.
+func TestDiskModelDelete(t *testing.T) {
+	m := newModel()
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	home, _ := os.UserHomeDir()
+	lc := models.DiskModel{ID: "abc123", Source: models.SrcLlamaCpp, Name: "lc", Size: 4096,
+		Path: filepath.Join(models.DefaultStores().LlamaCpp, "lc.gguf")}
+	ol := models.DiskModel{ID: "def456", Source: models.SrcOllama, Name: "qwen3:8b", Size: 8192,
+		Path: filepath.Join(home, ".ollama", "models", "manifests", "registry.ollama.ai", "library", "qwen3", "8b")}
+	t.Setenv("OLLAMA_MODELS", filepath.Join(home, ".ollama", "models"))
+	m.Update(modelsLoaded{disk: models.DiskReport{Models: []models.DiskModel{lc, ol}},
+		running: []models.Running{{Runtime: models.RtOllama, Model: "qwen3:8b"}}})
+	m.tab = tabModels
+	press(m, "v")
+
+	press(m, "x") // largest first: the loaded Ollama model
+	if m.confirm != nil || !m.statusErr || !strings.Contains(m.status, "언로드") {
+		t.Errorf("loaded model: confirm=%v status=%q", m.confirm, m.status)
+	}
+	press(m, "down", "x")
+	if m.confirm == nil || m.confirm.title != "모델 삭제" ||
+		!strings.Contains(strings.Join(m.confirm.lines, "\n"), "되돌릴 수 없습니다") {
+		t.Fatalf("confirm: %+v", m.confirm)
+	}
+	press(m, "n") // never actually delete here
+	if m.confirm != nil {
+		t.Error("n should cancel")
 	}
 }

@@ -23,6 +23,7 @@ const (
 
 // DiskModel is one model entry in a store (an Ollama tag, an HF repo, an LM Studio folder…).
 type DiskModel struct {
+	ID       string   `json:"id"` // short stable id for `models rm <id>` (see diskID)
 	Source   string   `json:"source"`
 	Name     string   `json:"name"`
 	Path     string   `json:"path"`
@@ -42,6 +43,7 @@ type blob struct {
 	sha  string // sha256 hex when known from the store layout, else ""
 	ino  inode
 	size int64
+	path string
 }
 
 type inode struct{ dev, ino uint64 }
@@ -112,6 +114,9 @@ func ScanDisk(s Stores) DiskReport {
 		}
 	}
 	rep.Wasted = findDuplicates(all)
+	for i := range all {
+		all[i].ID = diskID(all[i])
+	}
 	rep.Models = all
 
 	seen := map[inode]bool{}
@@ -475,7 +480,7 @@ func statBlob(p, sha string) (blob, bool) {
 	if err != nil || !fi.Mode().IsRegular() {
 		return blob{}, false
 	}
-	b := blob{sha: sha, size: fi.Size()}
+	b := blob{sha: sha, size: fi.Size(), path: p}
 	id, alloc, ok := fileID(p, fi)
 	if !ok {
 		// Unknown identity: treat the path as its own file, never as a copy

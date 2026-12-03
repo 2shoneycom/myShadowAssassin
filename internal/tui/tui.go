@@ -453,8 +453,10 @@ func (m *model) onTabKey(key string) (tea.Model, tea.Cmd) {
 			}
 			if r, ok := sel.data.(runRow); ok {
 				m.confirm = stopModelAction(r.r)
+			} else if p, why := removeDiskAction(sel.data.(diskRow).m, m.diskData.Models, m.runData); p != nil {
+				m.confirm = p
 			} else {
-				m.setStatus("디스크 모델 삭제는 아직 지원하지 않습니다 — 경로: "+sel.data.(diskRow).m.Path, true)
+				m.setStatus("✗ "+why, true)
 			}
 		}
 	case tabPkgs:
@@ -727,7 +729,7 @@ func (m *model) detail(r *row) string {
 			lines[2] = "언로드: " + models.Describe(d.r)
 		case diskRow:
 			lines[0] = "경로: " + ui.TildePath(d.m.Path)
-			lines[1] = strings.TrimSuffix(fmt.Sprintf("파일 %d개 · %s", d.m.Files, d.m.Detail), " · ")
+			lines[1] = strings.TrimSuffix(fmt.Sprintf("ID %s · 파일 %d개 · %s", d.m.ID, d.m.Files, d.m.Detail), " · ")
 			if len(d.m.DupOf) > 0 {
 				lines[2] = "중복: " + strings.Join(d.m.DupOf, ", ")
 			}
@@ -776,6 +778,9 @@ func (m *model) keyHelp() string {
 	case tabPorts:
 		return "x 종료 · X 강제 · a 전체 · " + common
 	case tabModels:
+		if m.modelsDisk {
+			return "x 삭제 · v 실행중/디스크 · " + common
+		}
 		return "x 언로드 · v 실행중/디스크 · " + common
 	default:
 		if m.pkgGroup == nil && !m.pkgFlat {
@@ -803,7 +808,7 @@ func helpBox() string {
                 x 선택 항목 삭제 · c 캐시 정리 · R 크기 재측정
 2 프로세스      x 작업 종료(하위 포함) · X 강제 · a 에디터 도구 등 포함
 3 포트          x 종료(SIGTERM) · X 강제(SIGKILL) · a 시스템/앱 포함
-4 모델          x 언로드/종료 · v 실행 중 ↔ 디스크
+4 모델          x 언로드/종료(실행 중) · x 영구 삭제(디스크) · v 전환
 
 삭제·종료는 항상 확인 창을 거치며, 선택한 행 하나에만 적용됩니다.`
 	return stBox.Render(text)

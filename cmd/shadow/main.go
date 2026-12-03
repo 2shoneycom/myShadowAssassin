@@ -68,6 +68,9 @@ const usage = `shadow — 개발 머신에 숨어 있는 것들을 찾아냅니�
   shadow models stop <이름|PID>... [-f] [-y] [--all]
                                          모델 언로드 (Ollama/LM Studio는 언로드, 그 외는 프로세스 종료)
                                          이름이 여러 모델에 맞으면 --all 없이는 진행하지 않음
+  shadow models rm <ID|이름>... [-y]     디스크의 모델 삭제 (ID는 models -d 의 ID 열)
+                                         Ollama는 ollama rm(서버가 켜져 있어야 함), 그 외는 영구 삭제
+                                         실행 중인 모델과 LM Studio 기본 포함 모델은 지우지 않음
 
   shadow update [--check]                최신 버전으로 업데이트 (Homebrew 설치면 brew update && brew upgrade 실행)
   shadow version
@@ -115,8 +118,13 @@ func run(args []string, out io.Writer, in io.Reader) error {
 		}
 		return cmdPorts(args[1:], out)
 	case "models", "model", "m":
-		if len(args) > 1 && args[1] == "stop" {
-			return cmdModelsStop(args[2:], out, in)
+		if len(args) > 1 {
+			switch args[1] {
+			case "stop":
+				return cmdModelsStop(args[2:], out, in)
+			case "rm", "remove":
+				return cmdModelsRm(args[2:], out, in)
+			}
 		}
 		return cmdModels(args[1:], out)
 	case "pkg", "pkgs":

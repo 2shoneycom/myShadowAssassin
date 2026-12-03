@@ -425,6 +425,35 @@ func stopModelAction(r models.Running) *pending {
 	}}
 }
 
+// removeDiskAction deletes a model file/folder from disk (permanently, except
+// Ollama which removes through its API). nil plus a reason when not allowed.
+func removeDiskAction(d models.DiskModel, all []models.DiskModel, running []models.Running) (*pending, string) {
+	stores := models.DefaultStores()
+	if why := models.CheckRemovable(d, stores, running); why != "" {
+		return nil, d.Name + ": " + why
+	}
+	lines := []string{fmt.Sprintf("[%s] %s  %s", d.Source, d.Name, ui.Bytes(d.Size)), "→ " + models.RemoveDesc(d)}
+	if f := models.Freed(d, all); f != d.Size {
+		lines = append(lines, "확보되는 공간 약 "+ui.Bytes(f)+" (나머지는 다른 모델과 공유)")
+	}
+	if len(d.DupOf) > 0 {
+		lines = append(lines, "다른 사본은 남습니다: "+strings.Join(d.DupOf, ", "))
+	}
+	if b := models.Breaks(d, all); len(b) > 0 {
+		lines = append(lines, "⚠ 이 파일을 링크로 쓰는 모델도 사용할 수 없게 됩니다: "+strings.Join(b, ", "))
+	}
+	if d.Source != models.SrcOllama {
+		lines = append(lines, "⚠ 되돌릴 수 없습니다 (다시 받아야 함)")
+	}
+	freed := models.Freed(d, all)
+	return &pending{title: "모델 삭제", lines: lines, after: tabModels, run: func() (string, error) {
+		if err := models.RemoveDisk(d, stores); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s 삭제됨 (약 %s 확보)", d.Name, ui.Bytes(freed)), nil
+	}}, ""
+}
+
 // removeAction returns nil plus a reason when the item can't be removed.
 func removeAction(items ...pkgs.Item) (*pending, string) {
 	var runnable []pkgs.Item

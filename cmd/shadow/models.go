@@ -163,9 +163,9 @@ func renderDisk(out io.Writer, rep models.DiskReport, color bool) {
 		return
 	}
 	t := &ui.Table{
-		Header:   []string{"SOURCE", "MODEL", "FORMAT", "DETAIL", "SIZE", "DUPLICATE"},
+		Header:   []string{"ID", "SOURCE", "MODEL", "FORMAT", "DETAIL", "SIZE", "DUPLICATE"},
 		Color:    color,
-		MaxWidth: []int{0, 50, 0, 24, 0, 60},
+		MaxWidth: []int{0, 0, 50, 0, 24, 0, 60},
 	}
 	for _, m := range rep.Models {
 		dup := ""
@@ -176,6 +176,7 @@ func renderDisk(out io.Writer, rep models.DiskReport, color bool) {
 			}
 		}
 		t.Add(
+			ui.Cell{Text: m.ID, Style: ui.Dim},
 			ui.Cell{Text: m.Source, Style: ui.Dim},
 			ui.Cell{Text: m.Name},
 			ui.Cell{Text: m.Format, Style: formatStyle(m.Format)},
@@ -287,4 +288,84 @@ func describeRunning(r models.Running) string {
 		s += "  (" + r.Project + ")"
 	}
 	return s
+}
+
+// shadow models rm <ID|이름>... — delete models on disk that are not running.
+func cmdModelsRm(args []string, out io.Writer, in io.Reader) error {
+	fs := flag.NewFlagSet("models rm", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "skip confirmation")
+	fs.BoolVar(yes, "y", false, "alias of --yes")
+	pos, err := parseFlags(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return errors.New("삭제할 모델의 ID(shadow models -d 의 ID 열) 또는 이름을 지정하세요")
+	}
+
+	stores := models.DefaultStores()
+	disk := models.ScanDisk(stores)
+	running := models.FindRunning(stores)
+	var targets []models.DiskModel
+	for _, q := range pos {
+		found := models.MatchDisk(disk.Models, q)
+		if len(found) == 0 {
+			return fmt.Errorf("'%s' 에 해당하는 디스크 모델이 없습니다 (shadow models -d 로 ID 확인)", q)
+		}
+		// Deletion is permanent: a name matching several models never deletes them all.
+		if len(found) > 1 {
+			fmt.Fprintf(out, "'%s' 에 해당하는 모델이 %d개입니다. ID로 지정하세요:\n", q, len(found))
+			for _, m := range found {
+				fmt.Fprintf(out, "  %s  [%s] %s  %s\n", m.ID, m.Source, m.Name, ui.Bytes(m.Size))
+			}
+			return errors.New("대상이 모호합니다")
+		}
+		m := found[0]
+		if why := models.CheckRemovable(m, stores, running); why != "" {
+			return fmt.Errorf("%s: %s", m.Name, why)
+		}
+		targets = append(targets, m)
+	}
+
+	fmt.Fprintln(out, "삭제 대상:")
+	for _, m := range targets {
+		for _, l := range diskRemoveLines(m, disk.Models) {
+			fmt.Fprintln(out, "  "+l)
+		}
+	}
+	if !*yes && !confirm(out, in, "진행할까요? [y/N] ") {
+		fmt.Fprintln(out, "취소했습니다.")
+		return nil
+	}
+	failed := 0
+	for _, m := range targets {
+		if err := models.RemoveDisk(m, stores); err != nil {
+			failed++
+			fmt.Fprintf(out, "  ✗ %s: %v\n", m.Name, err)
+		} else {
+			fmt.Fprintf(out, "  ✓ %s 삭제 (약 %s 확보)\n", m.Name, ui.Bytes(models.Freed(m, disk.Models)))
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d개 실패", failed)
+	}
+	return nil
+}
+
+// diskRemoveLines describes one deletion for the confirmation.
+func diskRemoveLines(m models.DiskModel, all []models.DiskModel) []string {
+	lines := []string{
+		fmt.Sprintf("[%s] %s  %s", m.Source, m.Name, ui.Bytes(m.Size)),
+		"   → " + models.RemoveDesc(m),
+	}
+	if f := models.Freed(m, all); f != m.Size {
+		lines = append(lines, "   확보되는 공간 약 "+ui.Bytes(f)+" (나머지는 다른 모델과 공유)")
+	}
+	if len(m.DupOf) > 0 {
+		lines = append(lines, "   다른 사본은 남습니다: "+strings.Join(m.DupOf, ", "))
+	}
+	if b := models.Breaks(m, all); len(b) > 0 {
+		lines = append(lines, "   ⚠ 이 파일을 링크로 쓰는 모델도 사용할 수 없게 됩니다: "+strings.Join(b, ", "))
+	}
+	return lines
 }

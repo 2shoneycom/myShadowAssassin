@@ -110,7 +110,10 @@ PORT   PID    KIND    PROJECT                   COMMAND                         
 shadow models             # 메모리에 올라간 모델 + 디스크의 모델
 shadow models --dup       # 여러 곳에 중복 저장된 모델
 shadow models stop qwen   # Ollama/LM Studio는 언로드, 그 외는 프로세스 종료
+shadow models rm <ID>     # 실행 중이 아닌 디스크 모델 삭제 (ID는 models -d 의 ID 열)
 ```
+삭제는 Ollama면 `ollama rm`과 같은 방식(다른 모델과 공유하는 파일은 남김), Hugging Face·LM Studio·llama.cpp는 **영구 삭제**입니다. 실행 중인 모델과 LM Studio 기본 포함 모델은 지우지 않고, 이 파일을 링크로 쓰는 다른 모델이 있으면 확인 창에서 알려줍니다. TUI에서는 모델 탭 디스크 보기(`v`)에서 `x`.
+
 Ollama · llama.cpp · LM Studio · MLX · vLLM 을 감지하고, 어느 프로젝트가 띄웠는지 보여줍니다.
 Ollama와 Hugging Face 캐시에 같은 GGUF가 두 번 받아져 있으면 해시로 찾아냅니다.
 
