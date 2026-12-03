@@ -1,5 +1,11 @@
 # DEVLOG.md
 
+## v0.18 — 2026-12-03 (커밋 예정)
+- 루트에 `PATCH_NOTE.md` 추가(사용자 요청): 릴리스 v0.5.0 ~ v0.9.0의 사용자용 변경 내역(새 기능/수정), 최신이 위. 태그별 커밋 범위(`git log <이전 태그>..<태그>`)와 태그 날짜로 정리.
+- README: 라이선스 위에 "패치 내역" 섹션과 `PATCH_NOTE.md` 바로가기 링크.
+- CLAUDE.md: 릴리스 태그를 제안할 때 PATCH_NOTE.md에 항목을 추가하는 규칙.
+- 보고서: `report/2026-12-03-patch-note.md`
+
 ## v0.17 — 2026-12-03 (커밋 예정)
 - 모드 4 기능 추가(사용자 요청): **실행 중이 아닌 디스크 모델 삭제** — `shadow models rm <ID|이름> [-y]`, TUI 모델 탭 디스크 보기(`v`)에서 `x`. `shadow models -d`에 ID 열, TUI 상세에 ID.
 - 소스별(사용자 결정): Ollama는 API `DELETE /api/delete`(= `ollama rm`, 공유 blob 유지), 서버가 꺼져 있으면 안내만. HF·LM Studio·llama.cpp는 영구 삭제(HF `.locks` 짝 폴더, llama.cpp `.json`/`.etag`까지).

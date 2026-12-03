@@ -130,6 +130,10 @@ pytorch  Qwen/Qwen3-TTS-12Hz-0.6B-Base  18300  3.5GB  AI_Streamer/services/tts
 - 현재 사용 중인 node, 실행 중인 컨테이너, Xcode.app 같은 것은 자동으로 지우지 않고 이유만 보여줍니다.
 - 이름이 여러 항목에 걸리면 진행하지 않고 후보를 보여줍니다.
 
+## 패치 내역
+
+- [PATCH_NOTE.md 바로가기](PATCH_NOTE.md)
+
 ## 라이선스
 
 MIT
